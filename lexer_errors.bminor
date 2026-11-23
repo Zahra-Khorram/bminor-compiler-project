@@ -1,0 +1,9 @@
+x: integer = 5@;
+y: integer = 00123;
+z: integer = 12abc;
+s: string = "unterminated
+c: char = 'ab';
+d: char = 'a';
+t: string = "bad \q escape";
+a: integer = 1 & 2;
+/* never closed
