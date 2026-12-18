@@ -1,8 +1,8 @@
 
 set -u
 
-BIN=${1:-./bminor}
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+BIN=${1:-"$DIR/../build/bminor.exe"}
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/bminor-tests.XXXXXX") || exit 1
 trap 'rm -rf "$TMP_DIR"' EXIT HUP INT TERM
 
