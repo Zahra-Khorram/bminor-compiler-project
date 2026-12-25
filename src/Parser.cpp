@@ -129,7 +129,8 @@ void Parser::synchronize() {
 }
 
 NodePtr Parser::makeNode(NodeKind kind, const Token& at, const string& text) const {
-    return make_unique<Node>(kind, text, at.line, at.column, at.offset);
+    return make_unique<Node>(kind, text, at.line, at.column, at.offset,at.fileName,
+        at.length);//adding filename & length.
 }
 
 void Parser::printErrors() const {
