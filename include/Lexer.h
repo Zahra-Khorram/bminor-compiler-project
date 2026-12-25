@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include "token.h"
+#include "SemanticDiagnostic.h"
 
 class Lexer {
 private:
@@ -15,6 +16,7 @@ private:
     int column;
     bool keepComments;
     std::vector<std::string> errors;
+    std::vector<SemanticDiagnostic> diagnostics;
 
     bool atEnd() const;
     char currentChar() const;
@@ -41,6 +43,7 @@ public:
     std::vector<Token> tokenize();
 
     const std::vector<std::string>& getErrors() const { return errors; }
+    const std::vector<SemanticDiagnostic>& getDiagnostics() const { return diagnostics; }
 };
 
 #endif

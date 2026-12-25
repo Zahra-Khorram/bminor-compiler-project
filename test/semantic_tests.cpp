@@ -559,6 +559,9 @@ static void test_hover_information() {
 
     CHECK(a.query->hover(1, 20) == "");                     // nothing under the caret
     CHECK(a.query->symbolAt(3, 5) != nullptr);              // the declaration of `result`
+    CHECK(a.query->hover(3, 11) == "");  // immediately after `result`
+    CHECK(a.query->hover(3, 24) == "");  // immediately after parameter use `a`
+    CHECK(a.query->hover(3, 23).find("parameter 'a'") != string::npos);
 }
 
 static void test_table_dump() {

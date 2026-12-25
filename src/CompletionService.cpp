@@ -4,6 +4,7 @@
 #include "Parser.h"
 #include "NameResolver.h"
 #include "SymbolQuery.h"
+#include "TypeUtils.h"
 
 CompletionResult CompletionService::completeAt(
     const std::string& source,
@@ -62,8 +63,32 @@ CompletionResult CompletionService::completeAt(
 
     std::vector<CompletionCandidate> candidates;
 
+    // Determine the expected type from the enclosing function call.
+    std::optional<Type> expectedType;
+
+    if (!result.context.functionName.empty()) {
+        for (const Symbol* symbol : symbolQuery.visibleSymbols(line, column)) {
+            if (symbol == nullptr) continue;
+
+            if (symbol->kind == SymbolKind::Function &&
+                symbol->name == result.context.functionName &&
+                symbol->type.kind == TypeKind::Function &&
+                result.context.argumentIndex < symbol->type.parameterTypes.size()) {
+
+                expectedType =
+                    symbol->type.parameterTypes[result.context.argumentIndex];
+                break;
+            }
+        }
+    }
+
     for (const Symbol* symbol : symbolQuery.visibleSymbols(line, column)) {
         if (symbol == nullptr) continue;
+
+        if (expectedType.has_value() &&
+            !typeutil::typesEqual(symbol->type, *expectedType)) {
+            continue;
+        }
 
         CompletionCandidate candidate;
         candidate.name = symbol->name;

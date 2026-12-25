@@ -180,7 +180,7 @@ const Symbol* SymbolQuery::symbolAt(int line, int column) const {
     // FuncDecl, Param); each starts exactly at its name.
     for (const auto& entry : resolver.getBindings()) {
         const Node& node = *entry.first;
-        if (caret >= node.offset && caret <= node.offset + node.text.size()) {
+        if (caret >= node.offset && caret < node.offset + node.text.size()) {
             if (best == nullptr || node.offset > bestStart) {
                 best = entry.second;
                 bestStart = node.offset;

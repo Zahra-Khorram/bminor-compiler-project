@@ -5,6 +5,7 @@
 #include <vector>
 #include "token.h"
 #include "AST.h"
+#include "SemanticDiagnostic.h"
 
 class Parser {
 private:
@@ -13,6 +14,7 @@ private:
     std::vector<Token> tokens;
     std::size_t position;
     std::vector<std::string> errors;
+    std::vector<SemanticDiagnostic> diagnostics;
     long lastErrorOffset;
 
     Token currentToken() const;
@@ -61,6 +63,7 @@ public:
 
     bool hasErrors() const { return !errors.empty(); }
     const std::vector<std::string>& getErrors() const { return errors; }
+    const std::vector<SemanticDiagnostic>& getDiagnostics() const { return diagnostics; }
     void printErrors() const;
 };
 

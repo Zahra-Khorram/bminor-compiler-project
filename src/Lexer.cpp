@@ -72,6 +72,15 @@ Token Lexer::makeToken(TokenType type, size_t start, int startLine, int startCol
 }
 
 Token Lexer::invalidToken(size_t start, int l, int c, const string& message) {
+    size_t length = position > start ? position - start : 1;
+    diagnostics.push_back({
+        DiagnosticSeverity::Error,
+        message,
+        fileName,
+        l,
+        c,
+        length
+    });
     errors.push_back(fileName + ":" + to_string(l) + ":" + to_string(c) +
                      ": lexical error: " + message);
     return makeToken(TokenType::Invalid, start, l, c);

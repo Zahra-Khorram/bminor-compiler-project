@@ -8,7 +8,8 @@ TypeChecker::TypeChecker(SymbolTypeLookup lookup)
 
 void TypeChecker::report(const Node& node, const std::string& message) {
     diagnostics.push_back({
-        message,
+        DiagnosticSeverity::Error,
+        "type error: " + message,
         node.fileName,
         node.line,
         node.column,

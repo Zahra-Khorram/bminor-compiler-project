@@ -178,17 +178,20 @@ int main(int argc, char** argv) {
         }
     }
 
-    for (const string& e : lexer.getErrors()) cerr << e << "\n";
-    parser.printErrors();
-    for (const SemanticDiagnostic& d : resolver.getDiagnostics()) {
-        cerr << d.toString() << "\n";
-    }
+    auto printDiagnostics = [&](const vector<SemanticDiagnostic>& diagnostics,
+                                const string& fallbackFile) {
+        for (const SemanticDiagnostic& d : diagnostics) {
+            SemanticDiagnostic formatted = d;
+            if (formatted.fileName.empty()) formatted.fileName = fallbackFile;
+            cerr << formatted.toString() << "\n";
+        }
+    };
 
-    for (const TypeDiagnostic& d : typeChecker.getDiagnostics()) {
-        cerr << (d.fileName.empty() ? path : d.fileName)
-             << ":" << d.line << ":" << d.column
-             << ": type error: " << d.message << "\n";
-    }
+    printDiagnostics(lexer.getDiagnostics(), path);
+    printDiagnostics(parser.getDiagnostics(), path);
+    printDiagnostics(resolver.getDiagnostics(), path);
+    printDiagnostics(typeChecker.getDiagnostics(), path);
+
     size_t total = lexer.getErrors().size() + parser.getErrors().size() +
                    resolver.getErrors().size() +
                    typeChecker.getDiagnostics().size();

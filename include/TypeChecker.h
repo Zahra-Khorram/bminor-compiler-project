@@ -2,7 +2,7 @@
 #define TYPE_CHECKER_H
 
 #include "AST.h"
-#include "TypeDiagnostic.h"
+#include "SemanticDiagnostic.h"
 
 #include <functional>
 #include <optional>
@@ -14,7 +14,7 @@ public:
 
 private:
     SymbolTypeLookup symbolTypeLookup;
-    std::vector<TypeDiagnostic> diagnostics;
+    std::vector<SemanticDiagnostic> diagnostics;
     std::optional<Type> currentReturnType;
 
     Type typeFromSpec(const Node& node) const;
@@ -30,7 +30,7 @@ public:
 
     void check(Node& program);
 
-    const std::vector<TypeDiagnostic>& getDiagnostics() const {
+    const std::vector<SemanticDiagnostic>& getDiagnostics() const {
         return diagnostics;
     }
 

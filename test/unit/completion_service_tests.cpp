@@ -112,6 +112,84 @@ main: function void () = {
         assert(result.candidates[0].name == "value");
         assert(result.candidates[0].typeName == "boolean");
     }
+    // Expected-type completion for function arguments.
+    {
+        const std::string source = R"(takes: function void (x: integer, y: boolean) = {}
+main: function void () = {
+    first: integer = 1;
+    second: integer = 2;
+    flag: boolean = true;
+    takes(first, flag);
+}
+)";
+
+        auto positionOf = [&](std::size_t offset) {
+            int line = 1;
+            int column = 1;
+
+            for (std::size_t i = 0; i < offset; ++i) {
+                if (source[i] == '\n') {
+                    ++line;
+                    column = 1;
+                } else {
+                    ++column;
+                }
+            }
+
+            return std::pair<int, int>{line, column};
+        };
+
+        const std::size_t callPosition = source.find("first, flag");
+        assert(callPosition != std::string::npos);
+
+        // First argument: integer is expected.
+        {
+            auto [line, column] = positionOf(callPosition);
+
+            CompletionResult result =
+                service.completeAt(source, "test.bminor", line, column);
+
+            assert(result.context.functionName == "takes");
+            assert(result.context.argumentIndex == 0);
+
+            assert(!result.candidates.empty());
+
+            for (const auto& candidate : result.candidates) {
+                assert(candidate.typeName == "integer");
+            }
+
+            bool foundFirst = false;
+            bool foundSecond = false;
+
+            for (const auto& candidate : result.candidates) {
+                if (candidate.name == "first") foundFirst = true;
+                if (candidate.name == "second") foundSecond = true;
+            }
+
+            assert(foundFirst);
+            assert(foundSecond);
+        }
+
+        // Second argument: boolean is expected.
+        {
+            auto [line, column] = positionOf(callPosition + 7);
+
+            CompletionResult result =
+                service.completeAt(source, "test.bminor", line, column);
+
+            assert(result.context.functionName == "takes");
+            assert(result.context.argumentIndex == 1);
+
+            assert(!result.candidates.empty());
+
+            for (const auto& candidate : result.candidates) {
+                assert(candidate.typeName == "boolean");
+            }
+
+            assert(result.candidates.size() == 1);
+            assert(result.candidates[0].name == "flag");
+        }
+    }
     std::cout << "All CompletionService tests passed.\n";
     return 0;
 }

@@ -86,7 +86,6 @@ string Parser::describe(const Token& t) const {
 }
 
 void Parser::report(const Token& at, const string& message) {
-
     if (at.type == TokenType::Invalid) return;
     if (position > 0 && tokens[position - 1].type == TokenType::Invalid &&
         at.offset == currentToken().offset) return;
@@ -94,8 +93,18 @@ void Parser::report(const Token& at, const string& message) {
     if (static_cast<long>(at.offset) == lastErrorOffset) return;
     lastErrorOffset = static_cast<long>(at.offset);
 
-    errors.push_back(at.fileName + ":" + to_string(at.line) + ":" + to_string(at.column) +
-                     ": syntax error: " + message);
+    size_t length = at.length > 0 ? at.length : 1;
+    diagnostics.push_back({
+        DiagnosticSeverity::Error,
+        message,
+        at.fileName,
+        at.line,
+        at.column,
+        length
+    });
+
+    errors.push_back(at.fileName + ":" + to_string(at.line) + ":" +
+                     to_string(at.column) + ": syntax error: " + message);
 }
 
 void Parser::fail(const Token& at, const string& message) {
