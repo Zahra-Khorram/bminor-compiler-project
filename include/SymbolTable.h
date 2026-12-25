@@ -6,6 +6,8 @@
 #include <memory>
 #include <string>
 
+// Hierarchical symbol table. Scopes are never destroyed when they are exited,
+// so the whole tree stays available for later queries (hover, completion...).
 class SymbolTable {
 private:
     std::unique_ptr<Scope> globalScope;
@@ -26,10 +28,13 @@ public:
         return globalScope.get();
     }
 
-    Scope* enterScope() {
+    Scope* enterScope(ScopeKind kind = ScopeKind::Block,
+                      const std::string& name = "") {
         auto newScope = std::make_unique<Scope>(
             nextScopeId++,
-            currentScope
+            currentScope,
+            kind,
+            name
         );
 
         Scope* scopePtr = newScope.get();
@@ -48,6 +53,8 @@ public:
         return true;
     }
 
+    // Declares the symbol in the CURRENT scope. Returns false (and changes
+    // nothing) if the name already exists in this very scope.
     bool declareSymbol(const std::shared_ptr<Symbol>& symbol) {
         if (!symbol || currentScope == nullptr) {
             return false;
@@ -58,7 +65,9 @@ public:
         }
 
         symbol->scopeId = currentScope->id;
+        symbol->scope = currentScope;
         currentScope->symbols[symbol->name] = symbol;
+        currentScope->orderedSymbols.push_back(symbol.get());
 
         return true;
     }

@@ -1,0 +1,20 @@
+// Semantic errors, warnings and infos (no syntax errors in this file).
+g: integer = 1;
+g: integer = 2;                       // error: redeclaration
+
+twice: function integer (a: integer, a: integer);   // error: duplicate parameter
+
+main: function integer () = {
+    unused: integer = 1;              // info: never read
+    g: integer = 5;                   // warning: shadows the global g
+    print missing;                    // error: undeclared identifier
+    print later;                      // error: used before its declaration
+    h: integer;
+    print h;                          // warning: used before initialization
+    return g;
+}
+
+later: integer = 3;
+
+dup: function integer () = { return 1; }
+dup: function integer () = { return 2; }            // error: redefinition
