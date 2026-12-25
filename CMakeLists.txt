@@ -11,8 +11,47 @@ add_executable(bminor
     src/Parser.cpp
     src/AST.cpp
     src/Highlighter.cpp
+    src/Type.cpp
 )
 
 target_include_directories(bminor PRIVATE include)
 
 target_compile_options(bminor PRIVATE -Wall -Wextra -Wpedantic)
+
+
+include(CTest)
+
+if(BUILD_TESTING)
+    # Unit tests: Type System
+    add_executable(type_tests
+        test/unit/type_tests.cpp
+        src/Type.cpp
+    )
+
+    target_include_directories(type_tests PRIVATE include)
+
+    target_compile_options(type_tests PRIVATE
+        -Wall -Wextra -Wpedantic
+    )
+
+    add_test(
+        NAME type_tests
+        COMMAND type_tests
+    )
+
+    # Integration tests: Compiler Frontend
+    add_executable(integration_tests
+        test/integration/integration_tests.cpp
+    )
+
+    target_compile_options(integration_tests PRIVATE
+        -Wall -Wextra -Wpedantic
+    )
+
+    add_test(
+    NAME integration_tests
+    COMMAND integration_tests
+        "$<TARGET_FILE:bminor>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/test"
+)
+endif()
