@@ -7,7 +7,9 @@
 #include "AST.h"
 #include "Highlighter.h"
 #include "Lexer.h"
+#include "NameResolver.h"
 #include "Parser.h"
+#include "SymbolQuery.h"
 
 using namespace std;
 
@@ -16,18 +18,49 @@ static void usage(const char* program) {
          << "  --tokens        print the token stream\n"
          << "  --ast           print the abstract syntax tree\n"
          << "  --html <file>   write highlighted HTML to <file>\n"
-         << "  --no-ansi       do not print the ANSI-highlighted source\n";
+         << "  --no-ansi       do not print the ANSI-highlighted source\n"
+         << "  --symbols       print the symbol table (scope hierarchy)\n"
+         << "  --hover L:C     show symbol information at line L, column C\n"
+         << "  --complete L:C[:prefix]  list the symbols visible at L:C\n"
+         << "  --strict-forward  functions must be declared before they are used\n";
+}
+
+// Parses "L:C" or "L:C:prefix". Returns false on malformed input.
+static bool parsePosition(const string& text, int& line, int& column, string* prefix) {
+    size_t first = text.find(':');
+    if (first == string::npos) return false;
+    size_t second = text.find(':', first + 1);
+
+    try {
+        line = stoi(text.substr(0, first));
+        column = stoi(text.substr(first + 1, second == string::npos
+                                                 ? string::npos
+                                                 : second - first - 1));
+    } catch (...) {
+        return false;
+    }
+
+    if (prefix != nullptr) {
+        *prefix = (second == string::npos) ? "" : text.substr(second + 1);
+    }
+    return line >= 1 && column >= 1;
 }
 
 int main(int argc, char** argv) {
     string path, htmlPath;
     bool showTokens = false, showAst = false, showAnsi = true;
+    bool showSymbols = false, strictForward = false;
+    string hoverArg, completeArg;
 
     for (int i = 1; i < argc; i++) {
         string arg = argv[i];
         if (arg == "--tokens")       showTokens = true;
         else if (arg == "--ast")     showAst = true;
         else if (arg == "--no-ansi") showAnsi = false;
+        else if (arg == "--symbols") showSymbols = true;
+        else if (arg == "--strict-forward") strictForward = true;
+        else if (arg == "--hover" && i + 1 < argc)    hoverArg = argv[++i];
+        else if (arg == "--complete" && i + 1 < argc) completeArg = argv[++i];
         else if (arg == "--html" && i + 1 < argc) htmlPath = argv[++i];
         else if (path.empty() && !arg.empty() && arg[0] != '-') path = arg;
         else { usage(argv[0]); return 2; }
@@ -54,6 +87,13 @@ int main(int argc, char** argv) {
     Parser parser(tokens);
     NodePtr ast = parser.parseProgram();
 
+    // Semantic phase: symbol table, scopes and name resolution. It also runs
+    // on partially valid programs (the parser has already recovered).
+    ResolverOptions resolverOptions;
+    resolverOptions.allowForwardFunctionReference = !strictForward;
+    NameResolver resolver(resolverOptions);
+    resolver.resolve(*ast, path);
+
     if (showTokens) {
         for (const Token& t : tokens) {
             if (t.type == TokenType::Comment) continue;
@@ -66,6 +106,39 @@ int main(int argc, char** argv) {
 
     if (showAst) {
         printAST(*ast, cout);
+        cout << "\n";
+    }
+
+    if (showSymbols) {
+        printSymbolTable(resolver.getSymbolTable(), cout);
+        cout << "\n";
+    }
+
+    SymbolQuery query(resolver, source, tokens);
+
+    if (!hoverArg.empty()) {
+        int line = 0, column = 0;
+        if (!parsePosition(hoverArg, line, column, nullptr)) {
+            cerr << "error: --hover expects L:C (e.g. 12:7)\n";
+            return 2;
+        }
+        string text = query.hover(line, column);
+        if (text.empty()) cout << "no symbol at " << line << ":" << column << "\n";
+        else cout << text;
+        cout << "\n";
+    }
+
+    if (!completeArg.empty()) {
+        int line = 0, column = 0;
+        string prefix;
+        if (!parsePosition(completeArg, line, column, &prefix)) {
+            cerr << "error: --complete expects L:C[:prefix] (e.g. 12:7:res)\n";
+            return 2;
+        }
+        for (const Symbol* symbol : query.complete(line, column, prefix)) {
+            SymbolInfo info = query.describe(*symbol);
+            cout << info.name << "\t" << info.kind << "\t" << info.type << "\n";
+        }
         cout << "\n";
     }
 
@@ -93,10 +166,19 @@ int main(int argc, char** argv) {
 
     for (const string& e : lexer.getErrors()) cerr << e << "\n";
     parser.printErrors();
+    for (const SemanticDiagnostic& d : resolver.getDiagnostics()) {
+        cerr << d.toString() << "\n";
+    }
 
-    size_t total = lexer.getErrors().size() + parser.getErrors().size();
+    size_t total = lexer.getErrors().size() + parser.getErrors().size() +
+                   resolver.getErrors().size();
     if (total > 0) {
         cerr << total << " error(s) found.\n";
+    }
+    size_t notes = resolver.getWarnings().size() + resolver.getInfos().size();
+    if (notes > 0) {
+        cerr << resolver.getWarnings().size() << " warning(s), "
+             << resolver.getInfos().size() << " info message(s).\n";
     }
     if (outputError) return 2;
     return total > 0 ? 1 : 0;

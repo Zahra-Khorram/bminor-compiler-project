@@ -1,4 +1,3 @@
-
 cmake_minimum_required(VERSION 3.10)
 project(BMinorFrontEnd CXX)
 
@@ -16,53 +15,37 @@ add_executable(bminor
     src/CompletionContext.cpp
     src/CompletionEngine.cpp
     src/CompletionService.cpp
+    src/NameResolver.cpp
+    src/SymbolQuery.cpp
 )
 
 target_include_directories(bminor PRIVATE include)
-
 target_compile_options(bminor PRIVATE -Wall -Wextra -Wpedantic)
-
 
 include(CTest)
 
 if(BUILD_TESTING)
-    # Unit tests: Type System
+
     add_executable(type_tests
         test/unit/type_tests.cpp
         src/Type.cpp
-    src/TypeChecker.cpp
+        src/TypeChecker.cpp
     )
-
     target_include_directories(type_tests PRIVATE include)
+    target_compile_options(type_tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME type_tests COMMAND type_tests)
 
-    target_compile_options(type_tests PRIVATE
-        -Wall -Wextra -Wpedantic
-    )
-
-    add_test(
-        NAME type_tests
-        COMMAND type_tests
-    )
-
-    # Integration tests: Compiler Frontend
     add_executable(integration_tests
         test/integration/integration_tests.cpp
     )
-
-    target_compile_options(integration_tests PRIVATE
-        -Wall -Wextra -Wpedantic
+    target_compile_options(integration_tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(
+        NAME integration_tests
+        COMMAND integration_tests
+            "$<TARGET_FILE:bminor>"
+            "${CMAKE_CURRENT_SOURCE_DIR}/test"
     )
 
-    add_test(
-    NAME integration_tests
-    COMMAND integration_tests
-        "$<TARGET_FILE:bminor>"
-        "${CMAKE_CURRENT_SOURCE_DIR}/test"
-)
-endif()
-
-
-if(BUILD_TESTING)
     add_executable(type_checker_tests
         test/unit/type_checker_tests.cpp
         src/Lexer.cpp
@@ -71,58 +54,27 @@ if(BUILD_TESTING)
         src/Type.cpp
         src/TypeChecker.cpp
     )
-
     target_include_directories(type_checker_tests PRIVATE include)
+    target_compile_options(type_checker_tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME type_checker_tests COMMAND type_checker_tests)
 
-    target_compile_options(type_checker_tests PRIVATE
-        -Wall -Wextra -Wpedantic
-    )
-
-    add_test(
-        NAME type_checker_tests
-        COMMAND type_checker_tests
-    )
-endif()
-
-if(BUILD_TESTING)
     add_executable(completion_context_tests
         test/unit/completion_context_tests.cpp
         src/CompletionContext.cpp
         src/Lexer.cpp
     )
-
     target_include_directories(completion_context_tests PRIVATE include)
+    target_compile_options(completion_context_tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME completion_context_tests COMMAND completion_context_tests)
 
-    target_compile_options(completion_context_tests PRIVATE
-        -Wall -Wextra -Wpedantic
-    )
-
-    add_test(
-        NAME completion_context_tests
-        COMMAND completion_context_tests
-    )
-endif()
-
-if(BUILD_TESTING)
     add_executable(completion_engine_tests
         test/unit/completion_engine_tests.cpp
         src/CompletionEngine.cpp
     )
-
     target_include_directories(completion_engine_tests PRIVATE include)
+    target_compile_options(completion_engine_tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME completion_engine_tests COMMAND completion_engine_tests)
 
-    target_compile_options(completion_engine_tests PRIVATE
-        -Wall -Wextra -Wpedantic
-    )
-
-    add_test(
-        NAME completion_engine_tests
-        COMMAND completion_engine_tests
-    )
-endif()
-
-
-if(BUILD_TESTING)
     add_executable(completion_service_tests
         test/unit/completion_service_tests.cpp
         src/CompletionService.cpp
@@ -130,16 +82,24 @@ if(BUILD_TESTING)
         src/CompletionEngine.cpp
         src/Lexer.cpp
     )
-
     target_include_directories(completion_service_tests PRIVATE include)
+    target_compile_options(completion_service_tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME completion_service_tests COMMAND completion_service_tests)
 
-    target_compile_options(completion_service_tests PRIVATE
-        -Wall -Wextra -Wpedantic
+    add_executable(semantic_tests
+        test/semantic_tests.cpp
+        src/Lexer.cpp
+        src/Parser.cpp
+        src/AST.cpp
+        src/Type.cpp
+        src/NameResolver.cpp
+        src/SymbolQuery.cpp
     )
+    target_include_directories(semantic_tests PRIVATE include)
+    target_compile_options(semantic_tests PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_definitions(semantic_tests PRIVATE
+        BMINOR_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test"
+    )
+    add_test(NAME semantic_unit_tests COMMAND semantic_tests)
 
-    add_test(
-        NAME completion_service_tests
-        COMMAND completion_service_tests
-    )
 endif()
-
