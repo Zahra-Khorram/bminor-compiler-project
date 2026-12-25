@@ -163,16 +163,20 @@ Type TypeChecker::checkExpression(Node& node) {
 
             if (op == "+" || op == "-" || op == "*" ||
                 op == "/" || op == "%" || op == "^") {
-                if (left.kind != TypeKind::Integer ||
-                    right.kind != TypeKind::Integer) {
+                if (left.kind != TypeKind::Error &&
+                    right.kind != TypeKind::Error &&
+                    (left.kind != TypeKind::Integer ||
+                     right.kind != TypeKind::Integer)) {
                     report(node, "Operator '" + op +
                                  "' requires integer operands.");
                 }
                 result = Type(TypeKind::Integer);
             } else if (op == "<" || op == ">" ||
                        op == "<=" || op == ">=") {
-                if (left.kind != TypeKind::Integer ||
-                    right.kind != TypeKind::Integer) {
+                if (left.kind != TypeKind::Error &&
+                    right.kind != TypeKind::Error &&
+                    (left.kind != TypeKind::Integer ||
+                     right.kind != TypeKind::Integer)) {
                     report(node, "Relational operator '" + op +
                                  "' requires integer operands.");
                 }
@@ -192,8 +196,10 @@ Type TypeChecker::checkExpression(Node& node) {
                 }
                 result = Type(TypeKind::Boolean);
             } else if (op == "&&" || op == "||") {
-                if (left.kind != TypeKind::Boolean ||
-                    right.kind != TypeKind::Boolean) {
+                if (left.kind != TypeKind::Error &&
+                    right.kind != TypeKind::Error &&
+                    (left.kind != TypeKind::Boolean ||
+                     right.kind != TypeKind::Boolean)) {
                     report(node, "Logical operator '" + op +
                                  "' requires boolean operands.");
                 }
@@ -207,11 +213,13 @@ Type TypeChecker::checkExpression(Node& node) {
             Type operand = checkExpression(*node.children[0]);
 
             if (node.text == "-") {
-                if (operand.kind != TypeKind::Integer)
+                if (operand.kind != TypeKind::Integer &&
+                    operand.kind != TypeKind::Error)
                     report(node, "Unary '-' requires an integer operand.");
                 result = Type(TypeKind::Integer);
             } else if (node.text == "!") {
-                if (operand.kind != TypeKind::Boolean)
+                if (operand.kind != TypeKind::Boolean &&
+                    operand.kind != TypeKind::Error)
                     report(node, "Unary '!' requires a boolean operand.");
                 result = Type(TypeKind::Boolean);
             }
@@ -222,7 +230,8 @@ Type TypeChecker::checkExpression(Node& node) {
             if (node.children.empty() || !node.children[0]) break;
             Type operand = checkExpression(*node.children[0]);
 
-            if (operand.kind != TypeKind::Integer)
+            if (operand.kind != TypeKind::Integer &&
+                operand.kind != TypeKind::Error)
                 report(node, "Postfix increment/decrement requires an integer operand.");
 
             NodeKind operandKind = node.children[0]->kind;
@@ -241,10 +250,13 @@ Type TypeChecker::checkExpression(Node& node) {
             Type array = checkExpression(*node.children[0]);
             Type index = checkExpression(*node.children[1]);
 
-            if (index.kind != TypeKind::Integer)
+            if (index.kind != TypeKind::Integer &&
+                index.kind != TypeKind::Error)
                 report(*node.children[1], "Array index must be an integer.");
 
-            if (array.kind != TypeKind::Array || !array.elementType) {
+            if (array.kind == TypeKind::Error) {
+                result = Type(TypeKind::Error);
+            } else if (array.kind != TypeKind::Array || !array.elementType) {
                 report(*node.children[0], "Indexing requires an array.");
             } else {
                 result = *array.elementType;
@@ -257,7 +269,8 @@ Type TypeChecker::checkExpression(Node& node) {
 
             Type callee = checkExpression(*node.children[0]);
 
-            if (callee.kind != TypeKind::Function) {
+            if (callee.kind != TypeKind::Function &&
+                callee.kind != TypeKind::Error) {
                 report(*node.children[0], "Called expression is not a function.");
                 for (std::size_t i = 1; i < node.children.size(); ++i) {
                     if (node.children[i])
@@ -269,7 +282,7 @@ Type TypeChecker::checkExpression(Node& node) {
             const std::size_t actualCount = node.children.size() - 1;
             const std::size_t expectedCount = callee.parameterTypes.size();
 
-            if (actualCount != expectedCount) {
+            if (callee.kind == TypeKind::Function && actualCount != expectedCount) {
                 report(node, "Function expects " +
                              std::to_string(expectedCount) +
                              " argument(s), but " +
@@ -447,7 +460,8 @@ void TypeChecker::checkStatement(Node& node) {
             if (node.children.empty() || !node.children[0]) break;
 
             Type condition = checkExpression(*node.children[0]);
-            if (condition.kind != TypeKind::Boolean)
+            if (condition.kind != TypeKind::Boolean &&
+                condition.kind != TypeKind::Error)
                 report(*node.children[0], "Condition must have boolean type.");
 
             for (std::size_t i = 1; i < node.children.size(); ++i)
@@ -462,7 +476,8 @@ void TypeChecker::checkStatement(Node& node) {
 
                 if (i == 1) {
                     Type condition = checkExpression(*node.children[i]);
-                    if (condition.kind != TypeKind::Boolean)
+                    if (condition.kind != TypeKind::Boolean &&
+                        condition.kind != TypeKind::Error)
                         report(*node.children[i],
                                "For-loop condition must have boolean type.");
                 } else if (i == 3) {

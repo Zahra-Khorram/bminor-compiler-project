@@ -224,6 +224,34 @@ int main() {
         functionBody("b: boolean = f() == f(); "),
         voidFunctions
     ) > 0);
+    // Error types must not produce cascading diagnostics.
+    assert(checkSource(
+        functionBody("x: integer = missing + 1; ")
+    ) == 1);
+
+    assert(checkSource(
+        functionBody("if (missing) ; ")
+    ) == 1);
+
+    assert(checkSource(
+        functionBody("x: integer = -missing; ")
+    ) == 1);
+
+    assert(checkSource(
+        functionBody("x: boolean = !missing; ")
+    ) == 1);
+
+    assert(checkSource(
+        functionBody("missing++; ")
+    ) == 1);
+
+    assert(checkSource(
+        functionBody("x: integer = missing[0]; ")
+    ) == 1);
+
+    assert(checkSource(
+        functionBody("x: integer = missing(1); ")
+    ) == 1);
     std::cout << "All TypeChecker tests passed.\n";
     return 0;
 }
