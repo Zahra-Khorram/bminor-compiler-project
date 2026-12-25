@@ -13,6 +13,7 @@ add_executable(bminor
     src/Highlighter.cpp
     src/Type.cpp
     src/TypeChecker.cpp
+    src/CompletionContext.cpp
 )
 
 target_include_directories(bminor PRIVATE include)
@@ -78,5 +79,24 @@ if(BUILD_TESTING)
     add_test(
         NAME type_checker_tests
         COMMAND type_checker_tests
+    )
+endif()
+
+if(BUILD_TESTING)
+    add_executable(completion_context_tests
+        test/unit/completion_context_tests.cpp
+        src/CompletionContext.cpp
+        src/Lexer.cpp
+    )
+
+    target_include_directories(completion_context_tests PRIVATE include)
+
+    target_compile_options(completion_context_tests PRIVATE
+        -Wall -Wextra -Wpedantic
+    )
+
+    add_test(
+        NAME completion_context_tests
+        COMMAND completion_context_tests
     )
 endif()
