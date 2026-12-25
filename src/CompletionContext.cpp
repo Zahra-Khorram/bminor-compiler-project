@@ -141,12 +141,18 @@ CompletionContext CompletionContextAnalyzer::analyze(
     }
 
     // Preserve enclosing function-call information.
-    const bool insideFunctionCall =
-        !parentheses.empty() && parentheses.back().isCall;
+    const ParenthesisFrame* enclosingCall = nullptr;
+    for (auto frame = parentheses.rbegin(); frame != parentheses.rend(); ++frame) {
+        if (frame->isCall) {
+            enclosingCall = &*frame;
+            break;
+        }
+    }
+    const bool insideFunctionCall = enclosingCall != nullptr;
 
     if (insideFunctionCall) {
-        context.functionName = parentheses.back().functionName;
-        context.argumentIndex = parentheses.back().argumentIndex;
+        context.functionName = enclosingCall->functionName;
+        context.argumentIndex = enclosingCall->argumentIndex;
     }
 
     // Detect an identifier prefix under the cursor.

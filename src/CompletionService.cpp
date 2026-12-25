@@ -63,13 +63,14 @@ CompletionResult CompletionService::completeAt(
 
     std::vector<CompletionCandidate> candidates;
 
-      const std::vector<CompletionCandidate> languageCandidates = {
+    const std::vector<CompletionCandidate> languageCandidates = {
           {"array", CompletionCandidateKind::Type, "array", "type"},
           {"boolean", CompletionCandidateKind::Type, "boolean", "type"},
           {"char", CompletionCandidateKind::Type, "char", "type"},
           {"integer", CompletionCandidateKind::Type, "integer", "type"},
           {"string", CompletionCandidateKind::Type, "string", "type"},
           {"void", CompletionCandidateKind::Type, "void", "type"},
+          {"function", CompletionCandidateKind::Type, "function", "type"},
           {"else", CompletionCandidateKind::Keyword, "", "keyword"},
           {"for", CompletionCandidateKind::Keyword, "", "keyword"},
           {"function", CompletionCandidateKind::Keyword, "", "keyword"},
@@ -95,6 +96,9 @@ CompletionResult CompletionService::completeAt(
 
                 expectedType =
                     symbol->type.parameterTypes[result.context.argumentIndex];
+                if (expectedType->kind == TypeKind::Error) {
+                    expectedType.reset();
+                }
                 break;
             }
         }
@@ -104,7 +108,8 @@ CompletionResult CompletionService::completeAt(
         if (symbol == nullptr) continue;
 
         if (expectedType.has_value() &&
-            !typeutil::typesEqual(symbol->type, *expectedType)) {
+            (symbol->type.kind == TypeKind::Error ||
+             !typeutil::typesEqual(symbol->type, *expectedType))) {
             continue;
         }
 
@@ -129,13 +134,27 @@ CompletionResult CompletionService::completeAt(
         candidates.push_back(std::move(candidate));
     }
 
-    // Add language keywords and types outside typed function arguments.
-    if (!expectedType.has_value()) {
-        candidates.insert(
-            candidates.end(),
-            languageCandidates.begin(),
-            languageCandidates.end()
-        );
+    // Add language-level candidates. In a typed function argument, only
+    // constants whose type matches the expected parameter are admissible.
+    if (expectedType.has_value()) {
+        for (const CompletionCandidate& candidate : languageCandidates) {
+            if (candidate.kind == CompletionCandidateKind::Constant &&
+                expectedType->kind == TypeKind::Boolean &&
+                candidate.typeName == "boolean") {
+                candidates.push_back(candidate);
+            }
+        }
+    } else {
+        for (const CompletionCandidate& candidate : languageCandidates) {
+            // `function` is a type/declaration keyword, not a statement that
+            // can begin inside a function body.
+            if (result.context.kind == CompletionContextKind::StatementStart &&
+                candidate.kind == CompletionCandidateKind::Keyword &&
+                candidate.name == "function") {
+                continue;
+            }
+            candidates.push_back(candidate);
+        }
     }
     CompletionEngine engine;
     result.candidates = engine.complete(
@@ -146,7 +165,3 @@ CompletionResult CompletionService::completeAt(
 
     return result;
 }
-
-
-
-

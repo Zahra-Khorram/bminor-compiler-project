@@ -1,5 +1,6 @@
 #include "CompletionEngine.h"
 #include <algorithm>
+#include <cctype>
 
 bool CompletionEngine::isAllowed(
     CompletionContextKind context,
@@ -10,16 +11,29 @@ bool CompletionEngine::isAllowed(
             return candidate == CompletionCandidateKind::Type;
 
         case CompletionContextKind::StatementStart:
-            return candidate == CompletionCandidateKind::Keyword ||
-                   candidate == CompletionCandidateKind::Function;
+            // An identifier-led statement may be either a variable assignment
+            // or a function call, so visible variables belong here as well.
+            return candidate == CompletionCandidateKind::Variable ||
+                   candidate == CompletionCandidateKind::Function ||
+                   candidate == CompletionCandidateKind::Keyword;
 
         case CompletionContextKind::ExpressionStart:
+            return candidate == CompletionCandidateKind::Variable ||
+                   candidate == CompletionCandidateKind::Function ||
+                   candidate == CompletionCandidateKind::Constant;
+
         case CompletionContextKind::Identifier:
-        case CompletionContextKind::FunctionArgument:
+            // Partial keywords such as `pri` -> `print` are useful while
+            // editing an identifier-like token at any syntactic position.
             return candidate == CompletionCandidateKind::Variable ||
                    candidate == CompletionCandidateKind::Function ||
                    candidate == CompletionCandidateKind::Constant ||
                    candidate == CompletionCandidateKind::Keyword;
+
+        case CompletionContextKind::FunctionArgument:
+            return candidate == CompletionCandidateKind::Variable ||
+                   candidate == CompletionCandidateKind::Function ||
+                   candidate == CompletionCandidateKind::Constant;
 
         case CompletionContextKind::Unknown:
             return true;
@@ -33,7 +47,13 @@ bool CompletionEngine::matchesPrefix(
     const std::string& prefix
 ) const {
     if (prefix.size() > name.size()) return false;
-    return name.compare(0, prefix.size(), prefix) == 0;
+    for (std::size_t i = 0; i < prefix.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(name[i])) !=
+            std::tolower(static_cast<unsigned char>(prefix[i]))) {
+            return false;
+        }
+    }
+    return true;
 }
 
 std::vector<CompletionCandidate> CompletionEngine::complete(
@@ -57,8 +77,19 @@ std::vector<CompletionCandidate> CompletionEngine::complete(
         results.begin(),
         results.end(),
         [&context](const auto& left, const auto& right) {
-            return left.name == context.prefix &&
-                   right.name != context.prefix;
+            const auto exactMatch = [&context](const std::string& name) {
+                if (name.size() != context.prefix.size()) return false;
+                for (std::size_t i = 0; i < name.size(); ++i) {
+                    if (std::tolower(static_cast<unsigned char>(name[i])) !=
+                        std::tolower(static_cast<unsigned char>(context.prefix[i]))) {
+                        return false;
+                    }
+                }
+                return true;
+            };
+            // Stable sorting preserves inner-scope/declaration order for
+            // non-exact matches while putting exact matches first.
+            return exactMatch(left.name) && !exactMatch(right.name);
         }
     );
 

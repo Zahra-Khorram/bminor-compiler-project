@@ -52,7 +52,12 @@ int main() {
         CompletionContext context;
         context.kind = CompletionContextKind::StatementStart;
         auto results = engine.complete(context, candidates);
-        assert(results.size() == 3);
+        assert(results.size() == 5);
+        bool foundVisibleVariable = false;
+        for (const auto& result : results) {
+            if (result.name == "count") foundVisibleVariable = true;
+        }
+        assert(foundVisibleVariable);
     }
 
     {
@@ -61,9 +66,11 @@ int main() {
         context.functionName = "calculate";
         context.argumentIndex = 0;
         auto results = engine.complete(context, candidates);
-        assert(results.size() == 7);
-        for (const auto& result : results)
+        assert(results.size() == 5);
+        for (const auto& result : results) {
             assert(result.kind != CompletionCandidateKind::Type);
+            assert(result.kind != CompletionCandidateKind::Keyword);
+        }
     }
 
     {
@@ -105,6 +112,19 @@ int main() {
         input.push_back(candidate("", CompletionCandidateKind::Variable));
         auto results = engine.complete(context, input);
         assert(results.size() == candidates.size());
+    }
+
+    {
+        CompletionContext context;
+        context.kind = CompletionContextKind::Identifier;
+        context.prefix = "PRI";
+        const std::vector<CompletionCandidate> items = {
+            {"print", CompletionCandidateKind::Keyword, "", "keyword"},
+            {"privateValue", CompletionCandidateKind::Variable, "integer", "variable"}
+        };
+        CompletionEngine engine;
+        const auto result = engine.complete(context, items);
+        assert(result.size() == 2);
     }
 
     std::cout << "All CompletionEngine tests passed.\n";

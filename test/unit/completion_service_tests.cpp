@@ -186,10 +186,72 @@ main: function void () = {
                 assert(candidate.typeName == "boolean");
             }
 
-            assert(result.candidates.size() == 1);
-            assert(result.candidates[0].name == "flag");
+            assert(result.candidates.size() == 3);
+            bool foundFlag = false;
+            bool foundTrue = false;
+            bool foundFalse = false;
+            for (const auto& candidate : result.candidates) {
+                assert(candidate.typeName == "boolean");
+                if (candidate.name == "flag") foundFlag = true;
+                if (candidate.name == "true") foundTrue = true;
+                if (candidate.name == "false") foundFalse = true;
+            }
+            assert(foundFlag && foundTrue && foundFalse);
         }
     }
+    // Statement-start completion must include visible variables and functions,
+    // in addition to statement keywords.
+    {
+        const std::string source = R"(main: function void () = {
+    localValue: integer = 1;
+
+}
+)";
+        CompletionResult result = service.completeAt(
+            source, "test.bminor", 3, 1
+        );
+        assert(result.context.kind == CompletionContextKind::StatementStart);
+        bool foundLocal = false;
+        bool foundFunction = false;
+        bool foundPrint = false;
+        bool foundInvalidFunctionKeyword = false;
+        for (const auto& candidate : result.candidates) {
+            if (candidate.name == "localValue" &&
+                candidate.kind == CompletionCandidateKind::Variable) foundLocal = true;
+            if (candidate.name == "main" &&
+                candidate.kind == CompletionCandidateKind::Function) foundFunction = true;
+            if (candidate.name == "print" &&
+                candidate.kind == CompletionCandidateKind::Keyword) foundPrint = true;
+            if (candidate.name == "function" &&
+                candidate.kind == CompletionCandidateKind::Keyword) foundInvalidFunctionKeyword = true;
+        }
+        assert(foundLocal && foundFunction && foundPrint);
+        assert(!foundInvalidFunctionKeyword);
+    }
+
+    // Type positions provide the built-in B-Minor types.
+    {
+        const std::string source = R"(main: function void () = {
+    value:
+}
+)";
+        CompletionResult result = service.completeAt(
+            source, "test.bminor", 2, 11
+        );
+        assert(result.context.kind == CompletionContextKind::Type);
+        bool foundInteger = false;
+        bool foundBoolean = false;
+        bool foundChar = false;
+        bool foundString = false;
+        for (const auto& candidate : result.candidates) {
+            if (candidate.name == "integer") foundInteger = true;
+            if (candidate.name == "boolean") foundBoolean = true;
+            if (candidate.name == "char") foundChar = true;
+            if (candidate.name == "string") foundString = true;
+        }
+        assert(foundInteger && foundBoolean && foundChar && foundString);
+    }
+
     std::cout << "All CompletionService tests passed.\n";
     return 0;
 }
