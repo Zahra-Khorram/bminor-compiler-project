@@ -54,20 +54,36 @@ CompletionContext CompletionContextAnalyzer::analyze(
     const std::size_t cursor = context.offset;
 
     bool expectingType = false;
+    const Token* previous = nullptr;
+    const Token* priorToken = nullptr;
+    std::vector<bool> parenForHeader;
+    bool lastSemicolonInForHeader = false;
 
     for (const Token& token : tokens) {
         if (token.offset >= cursor) break;
         if (token.type == TokenType::Comment) continue;
+
+        if (token.lexeme == "(") {
+            parenForHeader.push_back(
+                priorToken != nullptr && priorToken->lexeme == "for"
+            );
+        } else if (token.lexeme == ")" && !parenForHeader.empty()) {
+            parenForHeader.pop_back();
+        }
+
+        lastSemicolonInForHeader =
+            token.lexeme == ";" &&
+            std::find(parenForHeader.begin(), parenForHeader.end(), true)
+                != parenForHeader.end();
 
         if (token.lexeme == ":") {
             expectingType = true;
         } else if (token.lexeme == "function" &&
                    token.type == TokenType::Keyword) {
             expectingType = true;
-        } else if (expectingType && token.lexeme == "array") {
-            expectingType = true;
         } else if (expectingType &&
-                   (token.lexeme == "[" || token.lexeme == "]")) {
+                   (token.lexeme == "[" || token.lexeme == "]" ||
+                    token.lexeme == "array")) {
             expectingType = true;
         } else if (expectingType && isTypeKeyword(token)) {
             if (token.lexeme != "array" &&
@@ -77,27 +93,13 @@ CompletionContext CompletionContextAnalyzer::analyze(
         } else if (expectingType) {
             expectingType = false;
         }
+
+        previous = &token;
+        priorToken = &token;
     }
 
     if (expectingType) {
         context.kind = CompletionContextKind::Type;
-
-        for (const Token& token : tokens) {
-            if (token.offset > cursor) break;
-
-            const std::size_t start = token.offset;
-            const std::size_t end = start + token.length;
-
-            if ((token.type == TokenType::Identifier ||
-                 isTypeKeyword(token)) &&
-                cursor >= start && cursor <= end) {
-                context.prefix = token.lexeme.substr(
-                    0, std::min(cursor - start, token.length)
-                );
-                break;
-            }
-        }
-
         return context;
     }
 
@@ -109,14 +111,43 @@ CompletionContext CompletionContextAnalyzer::analyze(
 
         if (cursor >= start && cursor <= end) {
             context.kind = CompletionContextKind::Identifier;
-
-            const std::size_t prefixLength =
-                std::min(cursor - start, token.length);
-
-            context.prefix = token.lexeme.substr(0, prefixLength);
+            context.prefix = token.lexeme.substr(
+                0, std::min(cursor - start, token.length)
+            );
             return context;
         }
     }
 
+    if (previous == nullptr) return context;
+
+    const std::string& last = previous->lexeme;
+
+    if (last == "=" || last == "+" || last == "-" ||
+        last == "*" || last == "/" || last == "%" ||
+        last == "^" || last == "!" || last == "==" ||
+        last == "!=" || last == "<" || last == "<=" ||
+        last == ">" || last == ">=" || last == "&&" ||
+        last == "||" || last == "(" || last == "[" ||
+        last == ",") {
+        context.kind = CompletionContextKind::ExpressionStart;
+        return context;
+    }
+
+    if (last == "return" || last == "print") {
+        context.kind = CompletionContextKind::ExpressionStart;
+        return context;
+    }
+
+    if (last == ";" && lastSemicolonInForHeader) {
+        context.kind = CompletionContextKind::ExpressionStart;
+        return context;
+    }
+    if (last == "{" || last == ";" || last == "else") {
+        context.kind = CompletionContextKind::StatementStart;
+        return context;
+    }
+
     return context;
 }
+
+
