@@ -10,6 +10,8 @@
 #include "NameResolver.h"
 #include "Parser.h"
 #include "SymbolQuery.h"
+#include "TypeChecker.h"
+#include "Symbol.h"
 
 using namespace std;
 
@@ -94,6 +96,18 @@ int main(int argc, char** argv) {
     NameResolver resolver(resolverOptions);
     resolver.resolve(*ast, path);
 
+    // Semantic phase: type checking uses the symbols resolved above.
+    TypeChecker typeChecker([&resolver](const Node& node) -> std::optional<Type> {
+        Symbol* symbol = resolver.symbolFor(node);
+        if (!symbol) {
+            // NameResolver already reports unresolved identifiers.
+            // Error prevents duplicate and cascading type diagnostics.
+            return Type(TypeKind::Error);
+        }
+        return symbol->type;
+    });
+    typeChecker.check(*ast);
+
     if (showTokens) {
         for (const Token& t : tokens) {
             if (t.type == TokenType::Comment) continue;
@@ -170,8 +184,14 @@ int main(int argc, char** argv) {
         cerr << d.toString() << "\n";
     }
 
+    for (const TypeDiagnostic& d : typeChecker.getDiagnostics()) {
+        cerr << (d.fileName.empty() ? path : d.fileName)
+             << ":" << d.line << ":" << d.column
+             << ": type error: " << d.message << "\n";
+    }
     size_t total = lexer.getErrors().size() + parser.getErrors().size() +
-                   resolver.getErrors().size();
+                   resolver.getErrors().size() +
+                   typeChecker.getDiagnostics().size();
     if (total > 0) {
         cerr << total << " error(s) found.\n";
     }
