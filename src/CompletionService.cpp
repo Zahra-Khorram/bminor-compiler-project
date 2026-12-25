@@ -63,6 +63,24 @@ CompletionResult CompletionService::completeAt(
 
     std::vector<CompletionCandidate> candidates;
 
+      const std::vector<CompletionCandidate> languageCandidates = {
+          {"array", CompletionCandidateKind::Type, "array", "type"},
+          {"boolean", CompletionCandidateKind::Type, "boolean", "type"},
+          {"char", CompletionCandidateKind::Type, "char", "type"},
+          {"integer", CompletionCandidateKind::Type, "integer", "type"},
+          {"string", CompletionCandidateKind::Type, "string", "type"},
+          {"void", CompletionCandidateKind::Type, "void", "type"},
+          {"else", CompletionCandidateKind::Keyword, "", "keyword"},
+          {"for", CompletionCandidateKind::Keyword, "", "keyword"},
+          {"function", CompletionCandidateKind::Keyword, "", "keyword"},
+          {"if", CompletionCandidateKind::Keyword, "", "keyword"},
+          {"print", CompletionCandidateKind::Keyword, "", "keyword"},
+          {"return", CompletionCandidateKind::Keyword, "", "keyword"},
+          {"while", CompletionCandidateKind::Keyword, "", "keyword"},
+          {"true", CompletionCandidateKind::Constant, "boolean", "constant"},
+          {"false", CompletionCandidateKind::Constant, "boolean", "constant"}
+      };
+
     // Determine the expected type from the enclosing function call.
     std::optional<Type> expectedType;
 
@@ -111,6 +129,14 @@ CompletionResult CompletionService::completeAt(
         candidates.push_back(std::move(candidate));
     }
 
+    // Add language keywords and types outside typed function arguments.
+    if (!expectedType.has_value()) {
+        candidates.insert(
+            candidates.end(),
+            languageCandidates.begin(),
+            languageCandidates.end()
+        );
+    }
     CompletionEngine engine;
     result.candidates = engine.complete(
         result.context,
@@ -120,3 +146,7 @@ CompletionResult CompletionService::completeAt(
 
     return result;
 }
+
+
+
+

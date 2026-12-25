@@ -1,10 +1,12 @@
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include "AST.h"
+#include "CompletionService.h"
 #include "Highlighter.h"
 #include "Lexer.h"
 #include "NameResolver.h"
@@ -133,29 +135,81 @@ int main(int argc, char** argv) {
     if (!hoverArg.empty()) {
         int line = 0, column = 0;
         if (!parsePosition(hoverArg, line, column, nullptr)) {
-            cerr << "error: --hover expects L:C (e.g. 12:7)\n";
+            cerr << "error: --hover expects L:C\n";
             return 2;
         }
-        string text = query.hover(line, column);
-        if (text.empty()) cout << "no symbol at " << line << ":" << column << "\n";
-        else cout << text;
+
+        string hoverText = query.hover(line, column);
+        if (hoverText.empty())
+            cout << "no symbol at " << line << ":" << column << "\n";
+        else
+            cout << hoverText;
         cout << "\n";
     }
 
     if (!completeArg.empty()) {
         int line = 0, column = 0;
         string prefix;
+
         if (!parsePosition(completeArg, line, column, &prefix)) {
-            cerr << "error: --complete expects L:C[:prefix] (e.g. 12:7:res)\n";
+            cerr << "error: --complete expects L:C[:prefix]\n";
             return 2;
         }
-        for (const Symbol* symbol : query.complete(line, column, prefix)) {
-            SymbolInfo info = query.describe(*symbol);
-            cout << info.name << "\t" << info.kind << "\t" << info.type << "\n";
-        }
-        cout << "\n";
-    }
 
+        CompletionService completionService;
+        CompletionResult completion =
+            completionService.completeAt(source, path, line, column);
+
+        cout << "Completions at " << line << ":" << column;
+        if (!completion.context.prefix.empty())
+            cout << " | prefix: \"" << completion.context.prefix << "\"";
+        cout << "\n\n";
+
+        if (completion.candidates.empty()) {
+            cout << "No matching completions found.\n";
+        } else {
+            auto kindName = [](CompletionCandidateKind kind) {
+                switch (kind) {
+                    case CompletionCandidateKind::Variable: return "Variable";
+                    case CompletionCandidateKind::Function: return "Function";
+                    case CompletionCandidateKind::Type: return "Type";
+                    case CompletionCandidateKind::Keyword: return "Keyword";
+                    case CompletionCandidateKind::Constant: return "Constant";
+                }
+                return "Unknown";
+            };
+
+            cout << left
+                 << setw(24) << "LABEL"
+                 << setw(14) << "KIND"
+                 << "DETAILS\n";
+            cout << string(72, '-') << "\n";
+
+            for (const CompletionCandidate& candidate : completion.candidates) {
+                string details;
+
+                if (candidate.kind == CompletionCandidateKind::Keyword) {
+                    details = "B-Minor language keyword";
+                } else if (candidate.kind == CompletionCandidateKind::Type) {
+                    details = "Built-in type";
+                } else {
+                    details = candidate.typeName;
+                    if (!candidate.detail.empty()) {
+                        if (!details.empty()) details += " | ";
+                        details += candidate.detail;
+                    }
+                    if (details.empty()) details = "-";
+                }
+
+                cout << left
+                     << setw(24) << candidate.name
+                     << setw(14) << kindName(candidate.kind)
+                     << details << "\n";
+            }
+        }
+
+        return 0;
+    }
     Highlighter highlighter(source, tokens, ast.get());
 
     if (showAnsi) cout << highlighter.toANSI() << "\n";
@@ -206,3 +260,7 @@ int main(int argc, char** argv) {
     if (outputError) return 2;
     return total > 0 ? 1 : 0;
 }
+
+
+
+
