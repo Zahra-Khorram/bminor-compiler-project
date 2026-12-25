@@ -252,6 +252,24 @@ int main() {
     assert(checkSource(
         functionBody("x: integer = missing(1); ")
     ) == 1);
+    // Assignment to array elements.
+    TypeMap indexedArrays;
+    indexedArrays.emplace(
+        "a",
+        Type::makeArray(Type(TypeKind::Integer), 3)
+    );
+
+    assert(checkSource(
+        functionBody("a: array [3] integer; a[0] = 42; "),
+        indexedArrays
+    ) == 0);
+
+    assert(checkSource(
+        functionBody("a: array [3] integer; a[0] = true; "),
+        indexedArrays
+    ) > 0);
+
+
     std::cout << "All TypeChecker tests passed.\n";
     return 0;
 }
