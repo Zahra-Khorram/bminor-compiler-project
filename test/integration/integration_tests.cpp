@@ -6,7 +6,9 @@
 #include <vector>
 #include <iterator>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <sys/wait.h>
 #endif
 
@@ -54,6 +56,94 @@ RunResult runCompiler(
     const fs::path stdoutFile = tempDir / (label + ".stdout");
     const fs::path stderrFile = tempDir / (label + ".stderr");
 
+#ifdef _WIN32
+    // Use CreateProcess directly on Windows. std::system() may dispatch to
+    // the MSYS2 sh.exe under MinGW, which interprets drive-letter paths such
+    // as E:\... as shell escapes and breaks redirection/child invocation.
+    SECURITY_ATTRIBUTES security{};
+    security.nLength = sizeof(SECURITY_ATTRIBUTES);
+    security.bInheritHandle = TRUE;
+
+    HANDLE outHandle = CreateFileA(
+        stdoutFile.string().c_str(),
+        GENERIC_WRITE, FILE_SHARE_READ, &security,
+        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr
+    );
+    HANDLE errHandle = CreateFileA(
+        stderrFile.string().c_str(),
+        GENERIC_WRITE, FILE_SHARE_READ, &security,
+        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr
+    );
+
+    if (outHandle == INVALID_HANDLE_VALUE ||
+        errHandle == INVALID_HANDLE_VALUE) {
+        const DWORD error = GetLastError();
+        if (outHandle != INVALID_HANDLE_VALUE) CloseHandle(outHandle);
+        if (errHandle != INVALID_HANDLE_VALUE) CloseHandle(errHandle);
+        return {-1, "", "Could not create output files. Windows error: " +
+                         std::to_string(error)};
+    }
+
+    STARTUPINFOA startup{};
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdOutput = outHandle;
+    startup.hStdError = errHandle;
+    startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+
+    PROCESS_INFORMATION process{};
+    const std::string command =
+        quote(compiler) + " " + quote(input) + " " + options;
+    std::vector<char> commandBuffer(command.begin(), command.end());
+    commandBuffer.push_back('\0');
+
+    const BOOL created = CreateProcessA(
+        nullptr,
+        commandBuffer.data(),
+        nullptr,
+        nullptr,
+        TRUE,
+        CREATE_NO_WINDOW,
+        nullptr,
+        nullptr,
+        &startup,
+        &process
+    );
+
+    const DWORD createError = created ? ERROR_SUCCESS : GetLastError();
+    CloseHandle(outHandle);
+    CloseHandle(errHandle);
+
+    if (!created) {
+        return {
+            -1, "",
+            "CreateProcess failed. Windows error: " +
+                std::to_string(createError)
+        };
+    }
+
+    WaitForSingleObject(process.hProcess, INFINITE);
+    DWORD exitCode = 0;
+    if (!GetExitCodeProcess(process.hProcess, &exitCode)) {
+        const DWORD error = GetLastError();
+        CloseHandle(process.hProcess);
+        CloseHandle(process.hThread);
+        return {
+            -1, readFile(stdoutFile),
+            "GetExitCodeProcess failed. Windows error: " +
+                std::to_string(error)
+        };
+    }
+
+    CloseHandle(process.hProcess);
+    CloseHandle(process.hThread);
+
+    return {
+        static_cast<int>(exitCode),
+        readFile(stdoutFile),
+        readFile(stderrFile)
+    };
+#else
     const std::string command =
         quote(compiler) + " " + quote(input) + " " + options +
         " > " + quote(stdoutFile) + " 2> " + quote(stderrFile);
@@ -63,15 +153,12 @@ RunResult runCompiler(
         return {-1, readFile(stdoutFile), "Could not launch compiler process."};
     }
 
-#ifdef _WIN32
-    const int exitCode = status;
-#else
     const int exitCode = WIFEXITED(status)
         ? WEXITSTATUS(status)
         : (WIFSIGNALED(status) ? 128 + WTERMSIG(status) : status);
-#endif
 
     return {exitCode, readFile(stdoutFile), readFile(stderrFile)};
+#endif
 }
 
 int main(int argc, char* argv[]) {
