@@ -53,7 +53,8 @@ Type TypeChecker::typeFromSpec(const Node& node) const {
         for (std::size_t i = 1; i < node.children.size(); ++i) {
             if (node.children[i] &&
                 node.children[i]->kind == NodeKind::Param &&
-                !node.children[i]->children.empty()) {
+                !node.children[i]->children.empty() &&
+                node.children[i]->children[0]) {
                 parameters.push_back(
                     typeFromSpec(*node.children[i]->children[0])
                 );
@@ -317,7 +318,7 @@ Type TypeChecker::checkExpression(Node& node) {
 
 void TypeChecker::checkDeclaration(Node& node) {
     if (node.kind == NodeKind::VarDecl) {
-        if (node.children.empty()) return;
+        if (node.children.empty() || !node.children[0]) return;
 
         Type declared = typeFromSpec(*node.children[0]);
 
@@ -339,7 +340,7 @@ void TypeChecker::checkDeclaration(Node& node) {
     }
 
     if (node.kind == NodeKind::FuncDecl) {
-        if (node.children.empty()) return;
+        if (node.children.empty() || !node.children[0]) return;
 
         Type result = typeFromSpec(*node.children[0]);
 
@@ -357,7 +358,8 @@ void TypeChecker::checkDeclaration(Node& node) {
             if (!node.children[i]) continue;
 
             if (node.children[i]->kind == NodeKind::Param) {
-                if (!node.children[i]->children.empty()) {
+                if (!node.children[i]->children.empty() &&
+                    node.children[i]->children[0]) {
                     Type parameterType =
                         typeFromSpec(*node.children[i]->children[0]);
 
@@ -433,7 +435,7 @@ void TypeChecker::checkStatement(Node& node) {
 
         case NodeKind::IfStmt:
         case NodeKind::WhileStmt: {
-            if (node.children.empty()) break;
+            if (node.children.empty() || !node.children[0]) break;
 
             Type condition = checkExpression(*node.children[0]);
             if (condition.kind != TypeKind::Boolean)
@@ -463,7 +465,7 @@ void TypeChecker::checkStatement(Node& node) {
             break;
 
         case NodeKind::ReturnStmt:
-            if (node.children.empty()) {
+            if (node.children.empty() || !node.children[0]) {
                 if (currentReturnType &&
                     currentReturnType->kind != TypeKind::Void) {
                     report(node, "Non-void function must return a value.");
@@ -507,6 +509,9 @@ void TypeChecker::check(Node& program) {
     currentReturnType.reset();
     checkStatement(program);
 }
+
+
+
 
 
 
