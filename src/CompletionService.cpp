@@ -1,6 +1,9 @@
 #include "CompletionService.h"
 
 #include "Lexer.h"
+#include "Parser.h"
+#include "NameResolver.h"
+#include "SymbolQuery.h"
 
 CompletionResult CompletionService::completeAt(
     const std::string& source,
@@ -17,6 +20,71 @@ CompletionResult CompletionService::completeAt(
 
     CompletionResult result;
     result.context = analyzer.analyze(line, column);
+
+    CompletionEngine engine;
+    result.candidates = engine.complete(
+        result.context,
+        candidates,
+        maxResults
+    );
+
+    return result;
+}
+
+CompletionResult CompletionService::completeAt(
+    const std::string& source,
+    const std::string& fileName,
+    int line,
+    int column,
+    std::size_t maxResults
+) const {
+    // Keep comments because SymbolQuery needs the complete token stream.
+    Lexer lexer(source, fileName, true);
+    std::vector<Token> tokens = lexer.tokenize();
+
+    CompletionContextAnalyzer analyzer(source, tokens);
+
+    CompletionResult result;
+    result.context = analyzer.analyze(line, column);
+
+    // Build the AST and resolve names before querying visible symbols.
+    Parser parser(tokens);
+    NodePtr ast = parser.parseProgram();
+
+    if (!ast) {
+        return result;
+    }
+
+    NameResolver resolver;
+    resolver.resolve(*ast, fileName);
+
+    SymbolQuery symbolQuery(resolver, source, tokens);
+
+    std::vector<CompletionCandidate> candidates;
+
+    for (const Symbol* symbol : symbolQuery.visibleSymbols(line, column)) {
+        if (symbol == nullptr) continue;
+
+        CompletionCandidate candidate;
+        candidate.name = symbol->name;
+
+        switch (symbol->kind) {
+            case SymbolKind::Variable:
+            case SymbolKind::Parameter:
+                candidate.kind = CompletionCandidateKind::Variable;
+                break;
+
+            case SymbolKind::Function:
+                candidate.kind = CompletionCandidateKind::Function;
+                break;
+        }
+
+        const SymbolInfo info = symbolQuery.describe(*symbol);
+        candidate.typeName = info.type;
+        candidate.detail = info.kind + " in " + info.scopeKind + " scope";
+
+        candidates.push_back(std::move(candidate));
+    }
 
     CompletionEngine engine;
     result.candidates = engine.complete(

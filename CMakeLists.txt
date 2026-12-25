@@ -81,6 +81,11 @@ if(BUILD_TESTING)
         src/CompletionContext.cpp
         src/CompletionEngine.cpp
         src/Lexer.cpp
+        src/Parser.cpp
+        src/AST.cpp
+        src/Type.cpp
+        src/NameResolver.cpp
+        src/SymbolQuery.cpp
     )
     target_include_directories(completion_service_tests PRIVATE include)
     target_compile_options(completion_service_tests PRIVATE -Wall -Wextra -Wpedantic)
