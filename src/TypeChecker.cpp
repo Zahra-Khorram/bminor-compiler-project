@@ -178,8 +178,17 @@ Type TypeChecker::checkExpression(Node& node) {
                 }
                 result = Type(TypeKind::Boolean);
             } else if (op == "==" || op == "!=") {
-                if (!sameType(left, right)) {
-                    report(node, "Equality operands must have compatible types.");
+                const bool equalityComparable =
+                    sameType(left, right) &&
+                    (left.kind == TypeKind::Integer ||
+                     left.kind == TypeKind::Boolean ||
+                     left.kind == TypeKind::Char ||
+                     left.kind == TypeKind::String);
+
+                if (!equalityComparable &&
+                    left.kind != TypeKind::Error &&
+                    right.kind != TypeKind::Error) {
+                    report(node, "Equality operands must have matching scalar types.");
                 }
                 result = Type(TypeKind::Boolean);
             } else if (op == "&&" || op == "||") {

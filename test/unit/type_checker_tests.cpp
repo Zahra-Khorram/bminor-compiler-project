@@ -186,6 +186,44 @@ int main() {
         functionBody("x: integer = f(); "),
         voidFunctions
     ) > 0);
+    // Equality is valid for matching scalar types.
+    assert(checkSource(
+        functionBody("a: boolean = true == false; ")
+    ) == 0);
+
+    assert(checkSource(
+        functionBody("b: boolean = 'x' == 'y'; ")
+    ) == 0);
+
+    assert(checkSource(
+        functionBody("b: boolean = \"x\" != \"y\"; ")
+    ) == 0);
+
+    // Equality between different types is invalid.
+    assert(checkSource(
+        functionBody("a: boolean = 1 == true; ")
+    ) > 0);
+
+    // Equality on arrays is invalid.
+    TypeMap arraySymbols;
+    arraySymbols.emplace(
+        "a",
+        Type::makeArray(Type(TypeKind::Integer), 2)
+    );
+    assert(checkSource(
+        functionBody("a: array [2] integer; b: boolean = a == a; "),
+        arraySymbols
+    ) > 0);
+
+    // Equality on void expressions is invalid.
+    voidFunctions.emplace(
+        "f",
+        Type::makeFunction(Type(TypeKind::Void), {})
+    );
+    assert(checkSource(
+        functionBody("b: boolean = f() == f(); "),
+        voidFunctions
+    ) > 0);
     std::cout << "All TypeChecker tests passed.\n";
     return 0;
 }
