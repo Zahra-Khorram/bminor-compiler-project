@@ -12,6 +12,7 @@ add_executable(bminor
     src/AST.cpp
     src/Highlighter.cpp
     src/Type.cpp
+    src/TypeChecker.cpp
 )
 
 target_include_directories(bminor PRIVATE include)
@@ -26,6 +27,7 @@ if(BUILD_TESTING)
     add_executable(type_tests
         test/unit/type_tests.cpp
         src/Type.cpp
+    src/TypeChecker.cpp
     )
 
     target_include_directories(type_tests PRIVATE include)
@@ -54,4 +56,27 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:bminor>"
         "${CMAKE_CURRENT_SOURCE_DIR}/test"
 )
+endif()
+
+
+if(BUILD_TESTING)
+    add_executable(type_checker_tests
+        test/unit/type_checker_tests.cpp
+        src/Lexer.cpp
+        src/Parser.cpp
+        src/AST.cpp
+        src/Type.cpp
+        src/TypeChecker.cpp
+    )
+
+    target_include_directories(type_checker_tests PRIVATE include)
+
+    target_compile_options(type_checker_tests PRIVATE
+        -Wall -Wextra -Wpedantic
+    )
+
+    add_test(
+        NAME type_checker_tests
+        COMMAND type_checker_tests
+    )
 endif()
