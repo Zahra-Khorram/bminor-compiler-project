@@ -127,6 +127,36 @@ int main() {
         assert(result.size() == 2);
     }
 
+
+    // Exact case-sensitive matches rank before case-insensitive matches,
+    // which rank before ordinary prefix matches. Stable scope order is kept
+    // among candidates with the same rank.
+    {
+        CompletionContext context;
+        context.kind = CompletionContextKind::Identifier;
+        context.prefix = "to";
+        const std::vector<CompletionCandidate> items = {
+            {"Total", CompletionCandidateKind::Variable, "integer", "outer"},
+            {"to", CompletionCandidateKind::Variable, "integer", "exact"},
+            {"token", CompletionCandidateKind::Variable, "integer", "inner"},
+            {"tools", CompletionCandidateKind::Variable, "integer", "inner"}
+        };
+        const auto result = engine.complete(context, items);
+        assert(result.size() == 4);
+        assert(result[0].name == "to");
+        assert(result[1].name == "token");
+        assert(result[2].name == "tools");
+        assert(result[3].name == "Total");
+    }
+
+    // No suggestions should be produced in non-code regions.
+    {
+        CompletionContext context;
+        context.kind = CompletionContextKind::Suppressed;
+        const auto result = engine.complete(context, candidates);
+        assert(result.empty());
+    }
+
     std::cout << "All CompletionEngine tests passed.\n";
     return 0;
 }

@@ -35,6 +35,9 @@ bool CompletionEngine::isAllowed(
                    candidate == CompletionCandidateKind::Function ||
                    candidate == CompletionCandidateKind::Constant;
 
+        case CompletionContextKind::Suppressed:
+            return false;
+
         case CompletionContextKind::Unknown:
             return true;
     }
@@ -77,19 +80,33 @@ std::vector<CompletionCandidate> CompletionEngine::complete(
         results.begin(),
         results.end(),
         [&context](const auto& left, const auto& right) {
-            const auto exactMatch = [&context](const std::string& name) {
-                if (name.size() != context.prefix.size()) return false;
-                for (std::size_t i = 0; i < name.size(); ++i) {
-                    if (std::tolower(static_cast<unsigned char>(name[i])) !=
-                        std::tolower(static_cast<unsigned char>(context.prefix[i]))) {
-                        return false;
+            const auto rank = [&context](const std::string& name) {
+                if (name == context.prefix) return 0; // exact, case-sensitive
+
+                const auto equalsIgnoreCase = [](const std::string& a,
+                                                 const std::string& b) {
+                    if (a.size() != b.size()) return false;
+                    for (std::size_t i = 0; i < a.size(); ++i) {
+                        if (std::tolower(static_cast<unsigned char>(a[i])) !=
+                            std::tolower(static_cast<unsigned char>(b[i]))) {
+                            return false;
+                        }
                     }
+                    return true;
+                };
+                if (equalsIgnoreCase(name, context.prefix)) return 1;
+
+                bool caseSensitivePrefix = name.size() >= context.prefix.size();
+                for (std::size_t i = 0; caseSensitivePrefix &&
+                                        i < context.prefix.size(); ++i) {
+                    caseSensitivePrefix = name[i] == context.prefix[i];
                 }
-                return true;
+                return caseSensitivePrefix ? 2 : 3;
             };
-            // Stable sorting preserves inner-scope/declaration order for
-            // non-exact matches while putting exact matches first.
-            return exactMatch(left.name) && !exactMatch(right.name);
+
+            // Stable sorting preserves the innermost-scope-first order for
+            // candidates with the same prefix-match quality.
+            return rank(left.name) < rank(right.name);
         }
     );
 

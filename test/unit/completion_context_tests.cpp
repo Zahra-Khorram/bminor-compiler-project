@@ -11,7 +11,7 @@ static CompletionContext analyze(
     int line,
     int column
 ) {
-    Lexer lexer(source, "test.bminor");
+    Lexer lexer(source, "test.bminor", true);
     auto tokens = lexer.tokenize();
 
     CompletionContextAnalyzer analyzer(source, tokens);
@@ -148,6 +148,58 @@ int main() {
         assert(context.functionName == "foo");
         assert(context.argumentIndex == 0);
     }
+
+    // Partial type names remain in Type context and retain their prefix.
+    {
+        const std::string source = "value: int";
+        auto context = analyze(source, 1, 11);
+        assert(context.kind == CompletionContextKind::Type);
+        assert(context.prefix == "int");
+    }
+
+    // A function return type may be void; an ordinary value type may not.
+    {
+        auto context = analyze("noop: function vo", 1, 18);
+        assert(context.kind == CompletionContextKind::Type);
+        assert(context.prefix == "vo");
+        assert(context.allowVoidType);
+    }
+    {
+        auto context = analyze("value: vo", 1, 10);
+        assert(context.kind == CompletionContextKind::Type);
+        assert(context.prefix == "vo");
+        assert(!context.allowVoidType);
+    }
+
+    // Once array [] has been written, the array constructor must not be
+    // suggested again; only element types are valid at that position.
+    {
+        auto context = analyze("values: array [] int", 1, 21);
+        assert(context.kind == CompletionContextKind::Type);
+        assert(context.prefix == "int");
+        assert(!context.allowArrayType);
+    }
+
+    // Completion is suppressed inside comments and literal contents.
+    {
+        auto context = analyze("// pri", 1, 5);
+        assert(context.kind == CompletionContextKind::Suppressed);
+    }
+    {
+        auto context = analyze("print \"pri\";", 1, 10);
+        assert(context.kind == CompletionContextKind::Suppressed);
+    }
+    {
+        auto context = analyze("print 'p';", 1, 8);
+        assert(context.kind == CompletionContextKind::Suppressed);
+    }
+
+    // Closing a nested block begins a new statement position.
+    {
+        auto context = analyze("{ x; } ", 1, 8);
+        assert(context.kind == CompletionContextKind::StatementStart);
+    }
+
     std::cout << "All CompletionContext tests passed.\n";
     return 0;
 }

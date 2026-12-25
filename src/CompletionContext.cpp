@@ -1,19 +1,28 @@
 #include "CompletionContext.h"
 
 #include <algorithm>
+#include <utility>
 #include <vector>
 
-static bool isTypeKeyword(const Token& token) {
+namespace {
+
+bool isScalarTypeKeyword(const Token& token) {
     if (token.type != TokenType::Keyword) return false;
 
     return token.lexeme == "integer" ||
            token.lexeme == "boolean" ||
            token.lexeme == "char" ||
            token.lexeme == "string" ||
-           token.lexeme == "void" ||
-           token.lexeme == "array" ||
-           token.lexeme == "function";
+           token.lexeme == "void";
 }
+
+bool isSuppressedToken(TokenType type) {
+    return type == TokenType::Comment ||
+           type == TokenType::StringLiteral ||
+           type == TokenType::CharacterLiteral;
+}
+
+} // namespace
 
 CompletionContextAnalyzer::CompletionContextAnalyzer(
     const std::string& sourceCode,
@@ -51,6 +60,38 @@ CompletionContext CompletionContextAnalyzer::analyze(
 
     const std::size_t cursor = context.offset;
 
+    // Do not suggest identifiers inside comments or literal contents. Those
+    // tokens are atomic from the language parser's point of view.
+    for (const Token& token : tokens) {
+        if (isSuppressedToken(token.type) &&
+            cursor >= token.offset &&
+            cursor < token.offset + token.length) {
+            context.kind = CompletionContextKind::Suppressed;
+            return context;
+        }
+    }
+
+    // Find a possibly incomplete identifier at the caret BEFORE analyzing
+    // preceding syntax. This preserves the context in which a type prefix
+    // (for example `int` after `value:`) is being written.
+    const Token* prefixToken = nullptr;
+    for (const Token& token : tokens) {
+        if (token.type != TokenType::Identifier) continue;
+
+        const std::size_t start = token.offset;
+        const std::size_t end = start + token.length;
+        if (cursor >= start && cursor <= end) {
+            prefixToken = &token;
+            context.prefix = token.lexeme.substr(
+                0,
+                std::min(cursor - start, token.length)
+            );
+            break;
+        }
+    }
+
+    const std::size_t syntaxEnd = prefixToken ? prefixToken->offset : cursor;
+
     struct ParenthesisFrame {
         bool isCall = false;
         bool isForHeader = false;
@@ -61,36 +102,30 @@ CompletionContext CompletionContextAnalyzer::analyze(
     std::vector<ParenthesisFrame> parentheses;
 
     bool expectingType = false;
+    bool allowVoidType = false;
+    bool allowArrayType = true;
     bool lastSemicolonInForHeader = false;
 
     const Token* previous = nullptr;
     const Token* priorToken = nullptr;
 
     for (const Token& token : tokens) {
-        if (token.offset >= cursor) break;
+        if (token.offset >= syntaxEnd) break;
         if (token.type == TokenType::Comment) continue;
 
         if (token.lexeme == "(") {
             ParenthesisFrame frame;
-
             frame.isForHeader =
-                priorToken != nullptr &&
-                priorToken->lexeme == "for";
-
+                priorToken != nullptr && priorToken->lexeme == "for";
             frame.isCall =
                 priorToken != nullptr &&
                 priorToken->type == TokenType::Identifier;
 
-            if (frame.isCall) {
-                frame.functionName = priorToken->lexeme;
-            }
-
-            parentheses.push_back(frame);
+            if (frame.isCall) frame.functionName = priorToken->lexeme;
+            parentheses.push_back(std::move(frame));
         }
         else if (token.lexeme == ")") {
-            if (!parentheses.empty()) {
-                parentheses.pop_back();
-            }
+            if (!parentheses.empty()) parentheses.pop_back();
         }
         else if (token.lexeme == ",") {
             if (!parentheses.empty() && parentheses.back().isCall) {
@@ -110,25 +145,38 @@ CompletionContext CompletionContextAnalyzer::analyze(
 
         if (token.lexeme == ":") {
             expectingType = true;
+            allowVoidType = false;
+            allowArrayType = true;
         }
-        else if (token.lexeme == "function" &&
-                 token.type == TokenType::Keyword) {
+        else if (expectingType && token.type == TokenType::Keyword &&
+                 token.lexeme == "function") {
+            // In B-Minor, `function` introduces a function declaration and
+            // the following type is its return type.
             expectingType = true;
+            allowVoidType = true;
+            allowArrayType = true;
+        }
+        else if (expectingType && token.type == TokenType::Keyword &&
+                 token.lexeme == "array") {
+            expectingType = true;
+            allowVoidType = false;
+            allowArrayType = false;
         }
         else if (expectingType &&
-                 (token.lexeme == "[" ||
-                  token.lexeme == "]" ||
-                  token.lexeme == "array")) {
+                 (token.lexeme == "[" || token.lexeme == "]")) {
             expectingType = true;
+            allowVoidType = false;
         }
-        else if (expectingType && isTypeKeyword(token)) {
-            if (token.lexeme != "array" &&
-                token.lexeme != "function") {
-                expectingType = false;
-            }
+        else if (expectingType && isScalarTypeKeyword(token)) {
+            expectingType = false;
+            allowVoidType = false;
+            allowArrayType = true;
         }
         else if (expectingType) {
+            // Any other token means the parser has left the type grammar.
             expectingType = false;
+            allowVoidType = false;
+            allowArrayType = true;
         }
 
         previous = &token;
@@ -137,10 +185,13 @@ CompletionContext CompletionContextAnalyzer::analyze(
 
     if (expectingType) {
         context.kind = CompletionContextKind::Type;
+        context.allowVoidType = allowVoidType;
+        context.allowArrayType = allowArrayType;
         return context;
     }
 
-    // Preserve enclosing function-call information.
+    // Keep the nearest enclosing call. This is important for nested calls:
+    // in `outer(a, inner(|))`, the expected type comes from inner's parameter.
     const ParenthesisFrame* enclosingCall = nullptr;
     for (auto frame = parentheses.rbegin(); frame != parentheses.rend(); ++frame) {
         if (frame->isCall) {
@@ -155,24 +206,11 @@ CompletionContext CompletionContextAnalyzer::analyze(
         context.argumentIndex = enclosingCall->argumentIndex;
     }
 
-    // Detect an identifier prefix under the cursor.
-    for (const Token& token : tokens) {
-        if (token.type != TokenType::Identifier) continue;
-
-        const std::size_t start = token.offset;
-        const std::size_t end = start + token.length;
-
-        if (cursor >= start && cursor <= end) {
-            context.kind = CompletionContextKind::Identifier;
-            context.prefix = token.lexeme.substr(
-                0,
-                std::min(cursor - start, token.length)
-            );
-            return context;
-        }
+    if (prefixToken != nullptr) {
+        context.kind = CompletionContextKind::Identifier;
+        return context;
     }
 
-    // Detect the current function argument.
     if (insideFunctionCall) {
         context.kind = CompletionContextKind::FunctionArgument;
         return context;
@@ -203,11 +241,10 @@ CompletionContext CompletionContextAnalyzer::analyze(
         return context;
     }
 
-    if (last == "{" || last == ";" || last == "else") {
+    if (last == "{" || last == "}" || last == ";" || last == "else") {
         context.kind = CompletionContextKind::StatementStart;
         return context;
     }
 
     return context;
 }
-

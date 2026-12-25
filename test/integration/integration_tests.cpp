@@ -264,8 +264,72 @@ int main(int argc, char* argv[]) {
          completionResult.stdoutText.find("LABEL") != std::string::npos &&
          completionResult.stdoutText.find("KIND") != std::string::npos &&
          completionResult.stdoutText.find("DETAILS") != std::string::npos);
+
     test("prefix completion suggests print",
          completionResult.stdoutText.find("print") != std::string::npos);
+
+    // Type completion must keep the type context while the user is typing a
+    // partial identifier and must not suggest `void` for a variable.
+    const fs::path typeCompletionSource = tempDir / "type_completion.bminor";
+    {
+        std::ofstream out(typeCompletionSource);
+        out << "main: function integer () = {\n";
+        out << "    value: int\n";
+        out << "}\n";
+    }
+    const RunResult typeCompletionResult = runCompiler(
+        compiler, typeCompletionSource, "--complete 2:15:int --no-ansi",
+        tempDir, "type_completion"
+    );
+    test("partial type completion suggests integer",
+         typeCompletionResult.exitCode == 0 &&
+         typeCompletionResult.stdoutText.find("integer") != std::string::npos &&
+         typeCompletionResult.stdoutText.find("Type") != std::string::npos);
+    test("variable type completion excludes void",
+         typeCompletionResult.stdoutText.find("void") == std::string::npos);
+
+    // `void` remains available as a function return type.
+    const fs::path returnTypeSource = tempDir / "return_type_completion.bminor";
+    {
+        std::ofstream out(returnTypeSource);
+        out << "noop: function vo";
+    }
+    const RunResult returnTypeResult = runCompiler(
+        compiler, returnTypeSource, "--complete 1:18:vo --no-ansi",
+        tempDir, "return_type_completion"
+    );
+    test("function return type completion suggests void",
+         returnTypeResult.exitCode == 0 &&
+         returnTypeResult.stdoutText.find("void") != std::string::npos);
+
+    // Completion must not produce code suggestions from comments or literals.
+    const fs::path suppressedCompletionSource = tempDir / "suppressed_completion.bminor";
+    {
+        std::ofstream out(suppressedCompletionSource);
+        out << "main: function integer () = {\n";
+        out << "    // pri\n";
+        out << "    print \"pri\";\n";
+        out << "    return 0;\n";
+        out << "}\n";
+    }
+    const RunResult commentCompletionResult = runCompiler(
+        compiler, suppressedCompletionSource, "--complete 2:9:pri --no-ansi",
+        tempDir, "comment_completion"
+    );
+    test("completion is suppressed inside comments",
+         commentCompletionResult.exitCode == 0 &&
+         commentCompletionResult.stdoutText.find("No matching completions")
+             != std::string::npos &&
+         commentCompletionResult.stdoutText.find("print") == std::string::npos);
+    const RunResult stringCompletionResult = runCompiler(
+        compiler, suppressedCompletionSource, "--complete 3:12:pri --no-ansi",
+        tempDir, "string_completion"
+    );
+    test("completion is suppressed inside strings",
+         stringCompletionResult.exitCode == 0 &&
+         stringCompletionResult.stdoutText.find("No matching completions")
+             != std::string::npos &&
+         stringCompletionResult.stdoutText.find("print") == std::string::npos);
 
     const fs::path hoverSource = tempDir / "hover.bminor";
     {
@@ -277,9 +341,33 @@ int main(int argc, char* argv[]) {
         compiler, hoverSource, "--hover 1:1 --no-ansi",
         tempDir, "hover"
     );
+
     test("function hover includes signature",
          hoverResult.exitCode == 0 &&
          hoverResult.stdoutText.find("sum(left: integer, right: integer) -> integer")
+             != std::string::npos);
+
+    // Hover at a use must resolve to the declaration selected by lexical
+    // scope, not merely to another symbol with the same spelling.
+    const fs::path shadowHoverSource = tempDir / "shadow_hover.bminor";
+    {
+        std::ofstream out(shadowHoverSource);
+        out << "value: integer = 1;\n";
+        out << "main: function integer () = {\n";
+        out << "    value: boolean = true;\n";
+        out << "    print value;\n";
+        out << "    return 0;\n";
+        out << "}\n";
+    }
+    const RunResult shadowHoverResult = runCompiler(
+        compiler, shadowHoverSource, "--hover 4:11 --no-ansi",
+        tempDir, "shadow_hover"
+    );
+    test("hover resolves the shadowing declaration",
+         shadowHoverResult.exitCode == 0 &&
+         shadowHoverResult.stdoutText.find("variable 'value': boolean")
+             != std::string::npos &&
+         shadowHoverResult.stdoutText.find("declared at 3:5")
              != std::string::npos);
 
     // JSON diagnostics are machine-readable and include required location data.

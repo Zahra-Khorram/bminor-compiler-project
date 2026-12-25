@@ -70,7 +70,6 @@ CompletionResult CompletionService::completeAt(
           {"integer", CompletionCandidateKind::Type, "integer", "type"},
           {"string", CompletionCandidateKind::Type, "string", "type"},
           {"void", CompletionCandidateKind::Type, "void", "type"},
-          {"function", CompletionCandidateKind::Type, "function", "type"},
           {"else", CompletionCandidateKind::Keyword, "", "keyword"},
           {"for", CompletionCandidateKind::Keyword, "", "keyword"},
           {"function", CompletionCandidateKind::Keyword, "", "keyword"},
@@ -146,8 +145,16 @@ CompletionResult CompletionService::completeAt(
         }
     } else {
         for (const CompletionCandidate& candidate : languageCandidates) {
-            // `function` is a type/declaration keyword, not a statement that
-            // can begin inside a function body.
+            if (result.context.kind == CompletionContextKind::Type) {
+                if (candidate.kind != CompletionCandidateKind::Type) continue;
+                if (candidate.name == "void" &&
+                    !result.context.allowVoidType) continue;
+                if (candidate.name == "array" &&
+                    !result.context.allowArrayType) continue;
+            }
+
+            // `function` is a declaration introducer, not a value type or a
+            // statement keyword inside a function body.
             if (result.context.kind == CompletionContextKind::StatementStart &&
                 candidate.kind == CompletionCandidateKind::Keyword &&
                 candidate.name == "function") {

@@ -202,7 +202,7 @@ main: function void () = {
     // Statement-start completion must include visible variables and functions,
     // in addition to statement keywords.
     {
-        const std::string source = R"(main: function void () = {
+        const std::string source = R"(main: function void (input: integer) = {
     localValue: integer = 1;
 
 }
@@ -212,12 +212,16 @@ main: function void () = {
         );
         assert(result.context.kind == CompletionContextKind::StatementStart);
         bool foundLocal = false;
+        bool foundParameter = false;
         bool foundFunction = false;
         bool foundPrint = false;
         bool foundInvalidFunctionKeyword = false;
         for (const auto& candidate : result.candidates) {
             if (candidate.name == "localValue" &&
                 candidate.kind == CompletionCandidateKind::Variable) foundLocal = true;
+            if (candidate.name == "input" &&
+                candidate.kind == CompletionCandidateKind::Variable &&
+                candidate.typeName == "integer") foundParameter = true;
             if (candidate.name == "main" &&
                 candidate.kind == CompletionCandidateKind::Function) foundFunction = true;
             if (candidate.name == "print" &&
@@ -225,7 +229,7 @@ main: function void () = {
             if (candidate.name == "function" &&
                 candidate.kind == CompletionCandidateKind::Keyword) foundInvalidFunctionKeyword = true;
         }
-        assert(foundLocal && foundFunction && foundPrint);
+        assert(foundLocal && foundParameter && foundFunction && foundPrint);
         assert(!foundInvalidFunctionKeyword);
     }
 
@@ -243,13 +247,130 @@ main: function void () = {
         bool foundBoolean = false;
         bool foundChar = false;
         bool foundString = false;
+        bool foundArray = false;
+        bool foundVoid = false;
+        bool foundFunctionAsType = false;
         for (const auto& candidate : result.candidates) {
             if (candidate.name == "integer") foundInteger = true;
             if (candidate.name == "boolean") foundBoolean = true;
             if (candidate.name == "char") foundChar = true;
             if (candidate.name == "string") foundString = true;
+            if (candidate.name == "array") foundArray = true;
+            if (candidate.name == "void") foundVoid = true;
+            if (candidate.name == "function" &&
+                candidate.kind == CompletionCandidateKind::Type) foundFunctionAsType = true;
         }
-        assert(foundInteger && foundBoolean && foundChar && foundString);
+        assert(foundInteger && foundBoolean && foundChar && foundString && foundArray);
+        assert(!foundVoid && !foundFunctionAsType);
+    }
+
+
+    // A partially typed type is filtered by its prefix, not treated as an
+    // ordinary identifier. `void` is only offered for a function return type.
+    {
+        const std::string source = R"(main: function integer () = {
+    value: int
+}
+)";
+        CompletionResult result = service.completeAt(
+            source, "test.bminor", 2, 15
+        );
+        assert(result.context.kind == CompletionContextKind::Type);
+        assert(result.context.prefix == "int");
+        assert(result.candidates.size() == 1);
+        assert(result.candidates[0].name == "integer");
+    }
+    {
+        const std::string source = "noop: function vo";
+        CompletionResult result = service.completeAt(
+            source, "test.bminor", 1, 18
+        );
+        assert(result.context.kind == CompletionContextKind::Type);
+        assert(result.context.allowVoidType);
+        assert(result.candidates.size() == 1);
+        assert(result.candidates[0].name == "void");
+    }
+    {
+        const std::string source = R"(main: function integer () = {
+    value: vo
+}
+)";
+        CompletionResult result = service.completeAt(
+            source, "test.bminor", 2, 13
+        );
+        assert(result.context.kind == CompletionContextKind::Type);
+        assert(!result.context.allowVoidType);
+        assert(result.candidates.empty());
+    }
+
+    // The array constructor is not offered again when the element type is
+    // expected after `array []`.
+    {
+        const std::string source = R"(main: function integer () = {
+    values: array [] int
+}
+)";
+        CompletionResult result = service.completeAt(
+            source, "test.bminor", 2, 25
+        );
+        assert(result.context.kind == CompletionContextKind::Type);
+        for (const auto& candidate : result.candidates) {
+            assert(candidate.name != "array");
+        }
+        assert(result.candidates.size() == 1);
+        assert(result.candidates[0].name == "integer");
+    }
+
+    // Completion is disabled in comments and strings instead of suggesting
+    // language keywords or visible symbols in non-code text.
+    {
+        const std::string source = R"(main: function integer () = {
+    // pri
+    print "pri";
+    return 0;
+}
+)";
+        CompletionResult inComment = service.completeAt(
+            source, "test.bminor", 2, 9
+        );
+        assert(inComment.context.kind == CompletionContextKind::Suppressed);
+        assert(inComment.candidates.empty());
+
+        CompletionResult inString = service.completeAt(
+            source, "test.bminor", 3, 12
+        );
+        assert(inString.context.kind == CompletionContextKind::Suppressed);
+        assert(inString.candidates.empty());
+    }
+
+    // A symbol from a nested block is visible inside it but not after the
+    // closing brace. Outer and function-local variables remain visible.
+    {
+        const std::string source = R"(globalValue: integer = 1;
+main: function integer () = {
+    localValue: integer = 2;
+    {
+        innerValue: integer = 3;
+        innerValue;
+    }
+
+    return 0;
+}
+)";
+        CompletionResult afterBlock = service.completeAt(
+            source, "test.bminor", 8, 5
+        );
+        assert(afterBlock.context.kind == CompletionContextKind::StatementStart);
+        bool foundGlobal = false;
+        bool foundLocal = false;
+        bool foundInner = false;
+        for (const auto& candidate : afterBlock.candidates) {
+            foundGlobal |= candidate.name == "globalValue";
+            foundLocal |= candidate.name == "localValue";
+            foundInner |= candidate.name == "innerValue";
+        }
+        assert(foundGlobal && foundLocal);
+        assert(!foundInner);
     }
 
     std::cout << "All CompletionService tests passed.\n";

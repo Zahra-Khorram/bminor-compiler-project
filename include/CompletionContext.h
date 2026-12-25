@@ -13,7 +13,8 @@ enum class CompletionContextKind {
     StatementStart,
     Identifier,
     Type,
-    FunctionArgument
+    FunctionArgument,
+    Suppressed
 };
 
 struct CompletionContext {
@@ -28,6 +29,11 @@ struct CompletionContext {
 
     // Source position (zero-based offset).
     std::size_t offset = 0;
+
+    // Type completion is context-sensitive: void is only valid as a
+    // function return type, and array is only suggested before its [] part.
+    bool allowVoidType = false;
+    bool allowArrayType = true;
 };
 
 class CompletionContextAnalyzer {
