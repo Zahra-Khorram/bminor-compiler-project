@@ -1,10 +1,14 @@
-#include <windows.h>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
 #include <iterator>
+
+#ifndef _WIN32
+#include <sys/wait.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -28,7 +32,6 @@ std::string quote(const fs::path& path) {
 std::string readFile(const fs::path& file) {
     std::ifstream input(file);
     if (!input) return "";
-
     return std::string(
         std::istreambuf_iterator<char>(input),
         std::istreambuf_iterator<char>()
@@ -51,85 +54,24 @@ RunResult runCompiler(
     const fs::path stdoutFile = tempDir / (label + ".stdout");
     const fs::path stderrFile = tempDir / (label + ".stderr");
 
-    SECURITY_ATTRIBUTES security{};
-    security.nLength = sizeof(SECURITY_ATTRIBUTES);
-    security.bInheritHandle = TRUE;
-    security.lpSecurityDescriptor = nullptr;
+    const std::string command =
+        quote(compiler) + " " + quote(input) + " " + options +
+        " > " + quote(stdoutFile) + " 2> " + quote(stderrFile);
 
-    HANDLE outHandle = CreateFileA(
-        stdoutFile.string().c_str(),
-        GENERIC_WRITE, FILE_SHARE_READ, &security,
-        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr
-    );
-
-    HANDLE errHandle = CreateFileA(
-        stderrFile.string().c_str(),
-        GENERIC_WRITE, FILE_SHARE_READ, &security,
-        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr
-    );
-
-    if (outHandle == INVALID_HANDLE_VALUE ||
-        errHandle == INVALID_HANDLE_VALUE) {
-        if (outHandle != INVALID_HANDLE_VALUE) CloseHandle(outHandle);
-        if (errHandle != INVALID_HANDLE_VALUE) CloseHandle(errHandle);
-        return {-1, "", "Could not create output files."};
+    const int status = std::system(command.c_str());
+    if (status == -1) {
+        return {-1, readFile(stdoutFile), "Could not launch compiler process."};
     }
 
-    STARTUPINFOA startup{};
-    startup.cb = sizeof(startup);
-    startup.dwFlags = STARTF_USESTDHANDLES;
-    startup.hStdOutput = outHandle;
-    startup.hStdError = errHandle;
-    startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+#ifdef _WIN32
+    const int exitCode = status;
+#else
+    const int exitCode = WIFEXITED(status)
+        ? WEXITSTATUS(status)
+        : (WIFSIGNALED(status) ? 128 + WTERMSIG(status) : status);
+#endif
 
-    PROCESS_INFORMATION process{};
-
-    std::string command =
-        quote(compiler) + " " + quote(input) + " " + options;
-
-    std::vector<char> commandBuffer(
-        command.begin(), command.end()
-    );
-    commandBuffer.push_back('\0');
-
-    const BOOL created = CreateProcessA(
-        nullptr,
-        commandBuffer.data(),
-        nullptr,
-        nullptr,
-        TRUE,
-        CREATE_NO_WINDOW,
-        nullptr,
-        nullptr,
-        &startup,
-        &process
-    );
-
-    CloseHandle(outHandle);
-    CloseHandle(errHandle);
-
-    if (!created) {
-        const DWORD error = GetLastError();
-        return {
-            -1, "",
-            "CreateProcess failed. Windows error: " +
-            std::to_string(error)
-        };
-    }
-
-    WaitForSingleObject(process.hProcess, INFINITE);
-
-    DWORD exitCode = 0;
-    GetExitCodeProcess(process.hProcess, &exitCode);
-
-    CloseHandle(process.hProcess);
-    CloseHandle(process.hThread);
-
-    return {
-        static_cast<int>(exitCode),
-        readFile(stdoutFile),
-        readFile(stderrFile)
-    };
+    return {exitCode, readFile(stdoutFile), readFile(stderrFile)};
 }
 
 int main(int argc, char* argv[]) {
@@ -215,6 +157,54 @@ int main(int argc, char* argv[]) {
             "cannot create HTML output file"
         ) != std::string::npos
     );
+
+    // Context-aware completion output and symbol details.
+    const fs::path completionSource = tempDir / "completion.bminor";
+    {
+        std::ofstream out(completionSource);
+        out << "sum: function integer (left: integer, right: integer) = { return left + right; }\n";
+        out << "main: function integer () = {\n";
+        out << "    localValue: integer = 1;\n";
+        out << "    pri\n";
+        out << "}\n";
+    }
+    const RunResult completionResult = runCompiler(
+        compiler, completionSource, "--complete 4:8:pri --no-ansi",
+        tempDir, "completion"
+    );
+    test("completion command exit", completionResult.exitCode == 0);
+    test("completion label/kind/details columns",
+         completionResult.stdoutText.find("LABEL") != std::string::npos &&
+         completionResult.stdoutText.find("KIND") != std::string::npos &&
+         completionResult.stdoutText.find("DETAILS") != std::string::npos);
+    test("prefix completion suggests print",
+         completionResult.stdoutText.find("print") != std::string::npos);
+
+    const fs::path hoverSource = tempDir / "hover.bminor";
+    {
+        std::ofstream out(hoverSource);
+        out << "sum: function integer (left: integer, right: integer) = { return left + right; }\n";
+        out << "main: function integer () = { return sum(1, 2); }\n";
+    }
+    const RunResult hoverResult = runCompiler(
+        compiler, hoverSource, "--hover 1:1 --no-ansi",
+        tempDir, "hover"
+    );
+    test("function hover includes signature",
+         hoverResult.exitCode == 0 &&
+         hoverResult.stdoutText.find("sum(left: integer, right: integer) -> integer")
+             != std::string::npos);
+
+    // JSON diagnostics are machine-readable and include required location data.
+    const RunResult jsonResult = runCompiler(
+        compiler, lexerErrors, "--diagnostics-json --no-ansi",
+        tempDir, "diagnostics_json"
+    );
+    test("JSON diagnostics report an error and source location",
+         jsonResult.exitCode == 1 &&
+         jsonResult.stdoutText.find("\"severity\": \"error\"") != std::string::npos &&
+         jsonResult.stdoutText.find("\"file\"") != std::string::npos &&
+         jsonResult.stdoutText.find("\"length\"") != std::string::npos);
 
     fs::remove_all(tempDir);
 

@@ -195,6 +195,38 @@ SymbolInfo SymbolQuery::describe(const Symbol& symbol) const {
     info.name = symbol.name;
     info.kind = symbolKindName(symbol.kind);
     info.type = typeutil::typeToString(symbol.type);
+    if (symbol.kind == SymbolKind::Function) {
+        const Node* declaration = resolver.declarationNode(&symbol);
+        std::string signature = symbol.name + "(";
+        std::size_t parameterIndex = 0;
+        if (declaration != nullptr) {
+            for (const auto& child : declaration->children) {
+                if (!child || child->kind != NodeKind::Param) continue;
+                if (parameterIndex > 0) signature += ", ";
+                signature += child->text + ": ";
+                if (parameterIndex < symbol.type.parameterTypes.size()) {
+                    signature += typeutil::typeToString(
+                        symbol.type.parameterTypes[parameterIndex]);
+                } else {
+                    signature += "<unknown>";
+                }
+                ++parameterIndex;
+            }
+        }
+        // If a malformed/prototype node has no parameter nodes, keep the
+        // function type itself as an informative fallback.
+        if (parameterIndex == 0 && !symbol.type.parameterTypes.empty()) {
+            for (std::size_t i = 0; i < symbol.type.parameterTypes.size(); ++i) {
+                if (i > 0) signature += ", ";
+                signature += typeutil::typeToString(symbol.type.parameterTypes[i]);
+            }
+        }
+        signature += ") -> ";
+        signature += symbol.type.returnType
+            ? typeutil::typeToString(*symbol.type.returnType)
+            : "<unknown>";
+        info.signature = signature;
+    }
     info.declaredAt = symbol.definitionLocation;
     info.hasBody = symbol.isDefined;
     info.definedAt = symbol.bodyLocation;
@@ -211,6 +243,10 @@ SymbolInfo SymbolQuery::describe(const Symbol& symbol) const {
 
 string SymbolQuery::format(const SymbolInfo& info) {
     string out = info.kind + " '" + info.name + "': " + info.type + "\n";
+
+    if (info.kind == "function" && !info.signature.empty()) {
+        out += "  signature: " + info.signature + "\n";
+    }
 
     out += "  declared at " + locText(info.declaredAt) + " (" + info.scopeKind +
            " scope";

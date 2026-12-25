@@ -15,6 +15,7 @@ struct SymbolInfo {
     std::string name;
     std::string kind;            // "variable" | "function" | "parameter"
     std::string type;            // e.g. "integer", "(integer) -> integer"
+    std::string signature;      // functions: name(parameter: type, ...) -> result
     std::string scopeKind;       // "global" | "function" | "block"
     std::string scopeName;       // function name for function scopes
     SourceLocation declaredAt;
