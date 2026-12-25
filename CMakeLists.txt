@@ -15,6 +15,7 @@ add_executable(bminor
     src/TypeChecker.cpp
     src/CompletionContext.cpp
     src/CompletionEngine.cpp
+    src/CompletionService.cpp
 )
 
 target_include_directories(bminor PRIVATE include)
@@ -87,7 +88,6 @@ if(BUILD_TESTING)
     add_executable(completion_context_tests
         test/unit/completion_context_tests.cpp
         src/CompletionContext.cpp
-    src/CompletionEngine.cpp
         src/Lexer.cpp
     )
 
@@ -120,3 +120,26 @@ if(BUILD_TESTING)
         COMMAND completion_engine_tests
     )
 endif()
+
+
+if(BUILD_TESTING)
+    add_executable(completion_service_tests
+        test/unit/completion_service_tests.cpp
+        src/CompletionService.cpp
+        src/CompletionContext.cpp
+        src/CompletionEngine.cpp
+        src/Lexer.cpp
+    )
+
+    target_include_directories(completion_service_tests PRIVATE include)
+
+    target_compile_options(completion_service_tests PRIVATE
+        -Wall -Wextra -Wpedantic
+    )
+
+    add_test(
+        NAME completion_service_tests
+        COMMAND completion_service_tests
+    )
+endif()
+
