@@ -104,6 +104,50 @@ int main() {
         auto context = analyze("for (i = 0; i < 10; ", 1, 21);
         assert(context.kind == CompletionContextKind::ExpressionStart);
     }
+        // First argument of a function call.
+    {
+        auto context = analyze("foo(", 1, 5);
+
+        assert(context.kind == CompletionContextKind::FunctionArgument);
+        assert(context.functionName == "foo");
+        assert(context.argumentIndex == 0);
+    }
+
+    // Second argument of a function call.
+    {
+        auto context = analyze("foo(10, ", 1, 9);
+
+        assert(context.kind == CompletionContextKind::FunctionArgument);
+        assert(context.functionName == "foo");
+        assert(context.argumentIndex == 1);
+    }
+
+    // Nested function call.
+    {
+        auto context = analyze("foo(a, bar(", 1, 12);
+
+        assert(context.kind == CompletionContextKind::FunctionArgument);
+        assert(context.functionName == "bar");
+        assert(context.argumentIndex == 0);
+    }
+
+    // Return to the outer function after a nested call.
+    {
+        auto context = analyze("foo(a, bar(x, y), ", 1, 19);
+
+        assert(context.kind == CompletionContextKind::FunctionArgument);
+        assert(context.functionName == "foo");
+        assert(context.argumentIndex == 2);
+    }
+        // Identifier completion inside a function argument preserves call context.
+    {
+        auto context = analyze("foo(value", 1, 8);
+
+        assert(context.kind == CompletionContextKind::Identifier);
+        assert(context.prefix == "val");
+        assert(context.functionName == "foo");
+        assert(context.argumentIndex == 0);
+    }
     std::cout << "All CompletionContext tests passed.\n";
     return 0;
 }

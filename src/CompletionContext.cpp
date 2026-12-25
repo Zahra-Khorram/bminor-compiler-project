@@ -1,6 +1,7 @@
 #include "CompletionContext.h"
 
 #include <algorithm>
+#include <vector>
 
 static bool isTypeKeyword(const Token& token) {
     if (token.type != TokenType::Keyword) return false;
@@ -17,8 +18,7 @@ static bool isTypeKeyword(const Token& token) {
 CompletionContextAnalyzer::CompletionContextAnalyzer(
     const std::string& sourceCode,
     const std::vector<Token>& tokenStream
-)
-    : source(sourceCode), tokens(tokenStream) {}
+) : source(sourceCode), tokens(tokenStream) {}
 
 std::size_t CompletionContextAnalyzer::offsetOf(
     int line,
@@ -30,9 +30,7 @@ std::size_t CompletionContextAnalyzer::offsetOf(
     std::size_t lineStart = 0;
 
     while (currentLine < line && lineStart < source.size()) {
-        if (source[lineStart] == '\n') {
-            ++currentLine;
-        }
+        if (source[lineStart] == '\n') ++currentLine;
         ++lineStart;
     }
 
@@ -53,44 +51,83 @@ CompletionContext CompletionContextAnalyzer::analyze(
 
     const std::size_t cursor = context.offset;
 
+    struct ParenthesisFrame {
+        bool isCall = false;
+        bool isForHeader = false;
+        std::string functionName;
+        std::size_t argumentIndex = 0;
+    };
+
+    std::vector<ParenthesisFrame> parentheses;
+
     bool expectingType = false;
+    bool lastSemicolonInForHeader = false;
+
     const Token* previous = nullptr;
     const Token* priorToken = nullptr;
-    std::vector<bool> parenForHeader;
-    bool lastSemicolonInForHeader = false;
 
     for (const Token& token : tokens) {
         if (token.offset >= cursor) break;
         if (token.type == TokenType::Comment) continue;
 
         if (token.lexeme == "(") {
-            parenForHeader.push_back(
-                priorToken != nullptr && priorToken->lexeme == "for"
-            );
-        } else if (token.lexeme == ")" && !parenForHeader.empty()) {
-            parenForHeader.pop_back();
+            ParenthesisFrame frame;
+
+            frame.isForHeader =
+                priorToken != nullptr &&
+                priorToken->lexeme == "for";
+
+            frame.isCall =
+                priorToken != nullptr &&
+                priorToken->type == TokenType::Identifier;
+
+            if (frame.isCall) {
+                frame.functionName = priorToken->lexeme;
+            }
+
+            parentheses.push_back(frame);
+        }
+        else if (token.lexeme == ")") {
+            if (!parentheses.empty()) {
+                parentheses.pop_back();
+            }
+        }
+        else if (token.lexeme == ",") {
+            if (!parentheses.empty() && parentheses.back().isCall) {
+                ++parentheses.back().argumentIndex;
+            }
         }
 
         lastSemicolonInForHeader =
             token.lexeme == ";" &&
-            std::find(parenForHeader.begin(), parenForHeader.end(), true)
-                != parenForHeader.end();
+            std::any_of(
+                parentheses.begin(),
+                parentheses.end(),
+                [](const ParenthesisFrame& frame) {
+                    return frame.isForHeader;
+                }
+            );
 
         if (token.lexeme == ":") {
             expectingType = true;
-        } else if (token.lexeme == "function" &&
-                   token.type == TokenType::Keyword) {
+        }
+        else if (token.lexeme == "function" &&
+                 token.type == TokenType::Keyword) {
             expectingType = true;
-        } else if (expectingType &&
-                   (token.lexeme == "[" || token.lexeme == "]" ||
-                    token.lexeme == "array")) {
+        }
+        else if (expectingType &&
+                 (token.lexeme == "[" ||
+                  token.lexeme == "]" ||
+                  token.lexeme == "array")) {
             expectingType = true;
-        } else if (expectingType && isTypeKeyword(token)) {
+        }
+        else if (expectingType && isTypeKeyword(token)) {
             if (token.lexeme != "array" &&
                 token.lexeme != "function") {
                 expectingType = false;
             }
-        } else if (expectingType) {
+        }
+        else if (expectingType) {
             expectingType = false;
         }
 
@@ -103,6 +140,16 @@ CompletionContext CompletionContextAnalyzer::analyze(
         return context;
     }
 
+    // Preserve enclosing function-call information.
+    const bool insideFunctionCall =
+        !parentheses.empty() && parentheses.back().isCall;
+
+    if (insideFunctionCall) {
+        context.functionName = parentheses.back().functionName;
+        context.argumentIndex = parentheses.back().argumentIndex;
+    }
+
+    // Detect an identifier prefix under the cursor.
     for (const Token& token : tokens) {
         if (token.type != TokenType::Identifier) continue;
 
@@ -112,10 +159,17 @@ CompletionContext CompletionContextAnalyzer::analyze(
         if (cursor >= start && cursor <= end) {
             context.kind = CompletionContextKind::Identifier;
             context.prefix = token.lexeme.substr(
-                0, std::min(cursor - start, token.length)
+                0,
+                std::min(cursor - start, token.length)
             );
             return context;
         }
+    }
+
+    // Detect the current function argument.
+    if (insideFunctionCall) {
+        context.kind = CompletionContextKind::FunctionArgument;
+        return context;
     }
 
     if (previous == nullptr) return context;
@@ -142,6 +196,7 @@ CompletionContext CompletionContextAnalyzer::analyze(
         context.kind = CompletionContextKind::ExpressionStart;
         return context;
     }
+
     if (last == "{" || last == ";" || last == "else") {
         context.kind = CompletionContextKind::StatementStart;
         return context;
@@ -149,5 +204,4 @@ CompletionContext CompletionContextAnalyzer::analyze(
 
     return context;
 }
-
 
